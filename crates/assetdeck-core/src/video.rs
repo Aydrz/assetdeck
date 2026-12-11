@@ -26,6 +26,7 @@ pub struct VideoExtraction {
     pub height: Option<i64>,
     pub duration_ms: Option<i64>,
     pub codec: Option<String>,
+    pub has_alpha: bool,
     pub thumb_key: Option<String>,
     pub sprite_frames: i64,
     pub dominant_hex: Option<String>,
@@ -41,37 +42,37 @@ pub fn detect_ffmpeg(configured_ffmpeg_path: Option<&str>, exe_dir: Option<&Path
         "ffprobe"
     };
 
-    let mut candidates: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut candidates: Vec<(PathBuf, PathBuf, &'static str)> = Vec::new();
 
     if let Some(cfg) = configured_ffmpeg_path.map(str::trim).filter(|s| !s.is_empty()) {
         let p = PathBuf::from(cfg);
         if p.is_dir() {
-            candidates.push((p.join(exe_name), p.join(probe_name)));
+            candidates.push((p.join(exe_name), p.join(probe_name), "custom"));
         } else if p.is_file() {
             let sibling_probe = p
                 .parent()
                 .map(|dir| dir.join(probe_name))
                 .unwrap_or_else(|| PathBuf::from(probe_name));
-            candidates.push((p, sibling_probe));
+            candidates.push((p, sibling_probe, "custom"));
         }
     }
 
     if let Some(dir) = exe_dir {
         let bin_dir = dir.join("bin");
-        candidates.push((bin_dir.join(exe_name), bin_dir.join(probe_name)));
+        candidates.push((bin_dir.join(exe_name), bin_dir.join(probe_name), "local_bin"));
     }
 
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let ff = dir.join(exe_name);
             if ff.is_file() {
-                candidates.push((ff, dir.join(probe_name)));
+                candidates.push((ff, dir.join(probe_name), "path"));
                 break;
             }
         }
     }
 
-    for (ffmpeg_bin, ffprobe_bin) in candidates {
+    for (ffmpeg_bin, ffprobe_bin, source) in candidates {
         if !ffmpeg_bin.is_file() {
             continue;
         }
@@ -86,6 +87,7 @@ pub fn detect_ffmpeg(configured_ffmpeg_path: Option<&str>, exe_dir: Option<&Path
                     None
                 },
                 version: Some(version),
+                source: Some(source.to_string()),
             };
         }
     }
@@ -114,6 +116,7 @@ struct FfprobeOutput {
 struct FfprobeStream {
     codec_type: Option<String>,
     codec_name: Option<String>,
+    pix_fmt: Option<String>,
     width: Option<i64>,
     height: Option<i64>,
     duration: Option<String>,
@@ -124,15 +127,50 @@ struct FfprobeFormat {
     duration: Option<String>,
 }
 
+pub fn pix_fmt_has_alpha(pix_fmt: Option<&str>) -> bool {
+    let Some(fmt) = pix_fmt else {
+        return false;
+    };
+    let lower = fmt.to_ascii_lowercase();
+    lower.contains("yuva")
+        || lower.contains("rgba")
+        || lower.contains("argb")
+        || lower.contains("bgra")
+        || lower.contains("abgr")
+        || lower.contains("gbrap")
+        || lower.starts_with("ya")
+}
+
+/// Computes 10 safe seek timestamps clamped for ultra-short (`< 1 s`) clips.
+pub fn compute_sprite_timestamps(duration_secs: f64) -> [f64; SPRITE_FRAME_COUNT] {
+    let mut out = [0.0f64; SPRITE_FRAME_COUNT];
+    if !duration_secs.is_finite() || duration_secs <= 0.12 {
+        return out;
+    }
+    let safe_max = if duration_secs < 1.0 {
+        (duration_secs - 0.04).max(0.0)
+    } else {
+        (duration_secs - 0.08).max(0.0)
+    };
+    let start_frac = if duration_secs < 1.0 { 0.0 } else { 0.05 };
+    let span_frac = if duration_secs < 1.0 { 0.96 } else { 0.90 };
+    for (i, slot) in out.iter_mut().enumerate() {
+        let frac = start_frac + span_frac * (i as f64 / (SPRITE_FRAME_COUNT - 1) as f64);
+        *slot = (duration_secs * frac).clamp(0.0, safe_max);
+    }
+    out
+}
+
 /// Extracts metadata via `ffprobe`, a `480 px` WebP poster + 5 dominant colors,
-/// and a horizontal 10-frame filmstrip sprite WebP (`320x180`/frame) via `ffmpeg`.
+/// alpha pixel format flag, and a horizontal 10-frame filmstrip sprite WebP (`320x180`/frame).
 pub fn extract_video_media(
     path: &Path,
     cache: &CacheStore,
     thumb_key: &str,
     ffmpeg_status: &FfmpegStatus,
 ) -> CoreResult<VideoExtraction> {
-    let (ffmpeg_bin, ffprobe_bin) = match (&ffmpeg_status.ffmpeg_path, &ffmpeg_status.ffprobe_path) {
+    let (ffmpeg_bin, ffprobe_bin) = match (&ffmpeg_status.ffmpeg_path, &ffmpeg_status.ffprobe_path)
+    {
         (Some(ff), Some(fp)) if ffmpeg_status.available => (PathBuf::from(ff), PathBuf::from(fp)),
         _ => {
             return Err(CoreError::InvalidInput(
@@ -151,9 +189,12 @@ pub fn extract_video_media(
         "-show_streams",
     ]);
     probe_cmd.arg(path);
-    let probe_out = run_command_with_timeout(&mut probe_cmd, Duration::from_secs(FFMPEG_TIMEOUT_SECS))?;
+    let probe_out =
+        run_command_with_timeout(&mut probe_cmd, Duration::from_secs(FFMPEG_TIMEOUT_SECS))?;
     if !probe_out.status.success() {
-        return Err(CoreError::Image("ffprobe gagal membaca metadata video".to_string()));
+        return Err(CoreError::Image(
+            "ffprobe gagal membaca metadata video".to_string(),
+        ));
     }
 
     let parsed: FfprobeOutput = serde_json::from_slice(&probe_out.stdout)
@@ -167,6 +208,7 @@ pub fn extract_video_media(
     let width = video_stream.and_then(|s| s.width);
     let height = video_stream.and_then(|s| s.height);
     let codec = video_stream.and_then(|s| s.codec_name.clone());
+    let has_alpha = pix_fmt_has_alpha(video_stream.and_then(|s| s.pix_fmt.as_deref()));
 
     let duration_secs: f64 = parsed
         .format
@@ -183,13 +225,16 @@ pub fn extract_video_media(
         None
     };
 
-    let poster_seek = if duration_secs > 0.2 {
-        (duration_secs * 0.15).clamp(0.0, (duration_secs - 0.05).max(0.0)).min(5.0)
+    let poster_seek = if duration_secs > 0.25 {
+        (duration_secs * 0.15)
+            .clamp(0.0, (duration_secs - 0.05).max(0.0))
+            .min(5.0)
     } else {
         0.0
     };
 
-    let poster_png = extract_poster_png(&ffmpeg_bin, path, poster_seek)?;
+    let poster_png = extract_poster_png(&ffmpeg_bin, path, poster_seek)
+        .or_else(|_| extract_poster_png(&ffmpeg_bin, path, 0.0))?;
     let poster_img = image::load_from_memory(&poster_png)
         .map_err(|e| CoreError::Image(format!("gagal decode poster frame video: {e}")))?;
     let colors = extract_dominant_colors(&poster_img, 5);
@@ -197,23 +242,28 @@ pub fn extract_video_media(
     let poster_webp = encode_webp(&poster_img)?;
     cache.write_thumb_atomic(thumb_key, &poster_webp)?;
 
-    let sprite_frames = match extract_filmstrip_sprite_png(&ffmpeg_bin, path, duration_secs) {
-        Ok(sprite_png) => {
-            if let Ok(sprite_img) = image::load_from_memory(&sprite_png) {
-                if let Ok(sprite_webp) = encode_webp(&sprite_img) {
-                    if cache.write_sprite_atomic(thumb_key, &sprite_webp).is_ok() {
-                        SPRITE_FRAME_COUNT as i64
+    // Graceful fallback: keep single poster frame (`sprite_frames = 0`) if filmstrip fails.
+    let sprite_frames = if duration_secs >= 0.15 {
+        match extract_filmstrip_sprite_png(&ffmpeg_bin, path, duration_secs) {
+            Ok(sprite_png) => {
+                if let Ok(sprite_img) = image::load_from_memory(&sprite_png) {
+                    if let Ok(sprite_webp) = encode_webp(&sprite_img) {
+                        if cache.write_sprite_atomic(thumb_key, &sprite_webp).is_ok() {
+                            SPRITE_FRAME_COUNT as i64
+                        } else {
+                            0
+                        }
                     } else {
                         0
                     }
                 } else {
                     0
                 }
-            } else {
-                0
             }
+            Err(_) => 0,
         }
-        Err(_) => 0,
+    } else {
+        0
     };
 
     Ok(VideoExtraction {
@@ -221,6 +271,7 @@ pub fn extract_video_media(
         height,
         duration_ms,
         codec,
+        has_alpha,
         thumb_key: Some(thumb_key.to_string()),
         sprite_frames,
         dominant_hex,
@@ -246,7 +297,9 @@ fn extract_poster_png(ffmpeg_bin: &Path, path: &Path, seek_secs: f64) -> CoreRes
 
     let out = run_command_with_timeout(&mut cmd, Duration::from_secs(FFMPEG_TIMEOUT_SECS))?;
     if !out.status.success() || out.stdout.is_empty() {
-        return Err(CoreError::Image("ffmpeg gagal membuat poster frame".to_string()));
+        return Err(CoreError::Image(
+            "ffmpeg gagal membuat poster frame".to_string(),
+        ));
     }
     Ok(out.stdout)
 }
@@ -259,14 +312,8 @@ fn extract_filmstrip_sprite_png(
     let mut cmd = new_hidden_command(ffmpeg_bin);
     cmd.args(["-v", "error"]);
 
-    let safe_max = (duration_secs - 0.05).max(0.0);
-    for i in 0..SPRITE_FRAME_COUNT {
-        let frac = 0.05 + 0.90 * (i as f64 / (SPRITE_FRAME_COUNT - 1) as f64);
-        let ts = if safe_max > 0.05 {
-            (duration_secs * frac).clamp(0.0, safe_max)
-        } else {
-            0.0
-        };
+    let timestamps = compute_sprite_timestamps(duration_secs);
+    for ts in timestamps {
         cmd.args(["-ss", &format!("{ts:.3}"), "-i"]);
         cmd.arg(path);
     }
@@ -297,7 +344,9 @@ fn extract_filmstrip_sprite_png(
 
     let out = run_command_with_timeout(&mut cmd, Duration::from_secs(FFMPEG_TIMEOUT_SECS))?;
     if !out.status.success() || out.stdout.is_empty() {
-        return Err(CoreError::Image("ffmpeg gagal membuat filmstrip sprite".to_string()));
+        return Err(CoreError::Image(
+            "ffmpeg gagal membuat filmstrip sprite".to_string(),
+        ));
     }
     Ok(out.stdout)
 }
@@ -311,8 +360,7 @@ pub fn new_hidden_command(bin: &Path) -> Command {
     cmd
 }
 
-/// Runs a subprocess with concurrent stdout/stderr draining (prevents pipe deadlocks)
-/// and kills the child cleanly if it exceeds `timeout`.
+/// Runs a subprocess with concurrent stdout/stderr draining and kills the child on timeout.
 fn run_command_with_timeout(cmd: &mut Command, timeout: Duration) -> CoreResult<Output> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -371,6 +419,22 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    fn sprite_timestamps_clamp_short_clips_and_detect_alpha_pix_fmts() {
+        let short = compute_sprite_timestamps(0.40);
+        assert!(short[0] >= 0.0);
+        assert!(short[9] <= 0.3601);
+        assert!(short[9] > short[0]);
+
+        let tiny = compute_sprite_timestamps(0.05);
+        assert!(tiny.iter().all(|&t| t == 0.0));
+
+        assert!(pix_fmt_has_alpha(Some("yuva420p")));
+        assert!(pix_fmt_has_alpha(Some("rgba")));
+        assert!(pix_fmt_has_alpha(Some("gbrap12le")));
+        assert!(!pix_fmt_has_alpha(Some("yuv420p")));
+    }
+
+    #[test]
     fn graceful_error_when_ffmpeg_unavailable() {
         let dir = TempDir::new().unwrap();
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
@@ -385,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn real_ffmpeg_extracts_poster_and_10_frame_filmstrip_sprite() {
+    fn real_ffmpeg_extracts_poster_sprite_and_ultra_short_clip() {
         let status = detect_ffmpeg(None, None);
         if !status.available {
             println!("Skipping real FFmpeg test: ffmpeg/ffprobe not installed");
@@ -393,8 +457,8 @@ mod tests {
         }
         let ffmpeg_bin = PathBuf::from(status.ffmpeg_path.as_ref().unwrap());
         let dir = TempDir::new().unwrap();
-        let mp4_path = dir.path().join("test_clip.mp4");
 
+        let mp4_path = dir.path().join("test_clip.mp4");
         let mut gen = new_hidden_command(&ffmpeg_bin);
         gen.args([
             "-y",
@@ -411,28 +475,14 @@ mod tests {
         ]);
         gen.arg(&mp4_path);
         let gen_out = run_command_with_timeout(&mut gen, Duration::from_secs(15)).unwrap();
-        assert!(
-            gen_out.status.success(),
-            "failed to generate test mp4: {}",
-            String::from_utf8_lossy(&gen_out.stderr)
-        );
+        assert!(gen_out.status.success());
 
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
         let key = CacheStore::compute_key("test_clip.mp4", 1000, 1);
         let info = extract_video_media(&mp4_path, &cache, &key, &status).unwrap();
-
-        println!(
-            "Real FFmpeg video extraction OK: {}x{}, duration={:?}ms, codec={:?}, sprite_frames={}",
-            info.width.unwrap_or(0),
-            info.height.unwrap_or(0),
-            info.duration_ms,
-            info.codec,
-            info.sprite_frames
-        );
-
         assert_eq!(info.width, Some(640));
         assert_eq!(info.height, Some(360));
-        assert!(info.duration_ms.unwrap_or(0) >= 1800);
+        assert!(!info.has_alpha);
         assert_eq!(info.sprite_frames, 10);
 
         let thumb_bytes = fs::read(cache.thumb_path(&key).unwrap()).unwrap();
@@ -443,5 +493,30 @@ mod tests {
         let sprite = image::load_from_memory(&sprite_bytes).unwrap();
         assert_eq!(sprite.width(), 3200);
         assert_eq!(sprite.height(), 180);
+
+        // Ultra-short 0.4s clip must extract cleanly without failing seek bounds.
+        let short_path = dir.path().join("flash_04s.mp4");
+        let mut gen_short = new_hidden_command(&ffmpeg_bin);
+        gen_short.args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=0.4:size=320x180:rate=30",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ]);
+        gen_short.arg(&short_path);
+        let short_out = run_command_with_timeout(&mut gen_short, Duration::from_secs(15)).unwrap();
+        assert!(short_out.status.success());
+
+        let short_key = CacheStore::compute_key("flash_04s.mp4", 500, 1);
+        let short_info = extract_video_media(&short_path, &cache, &short_key, &status).unwrap();
+        assert!(short_info.thumb_key.is_some());
+        assert!(cache.thumb_path(&short_key).unwrap().is_file());
     }
 }

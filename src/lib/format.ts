@@ -1,4 +1,4 @@
-import type { AssetKind, KindTabId } from "./types";
+import type { AppLanguage, AssetKind, KindTabId } from "./types";
 
 export function formatDurationMs(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
@@ -16,17 +16,26 @@ export function formatDurationMs(ms: number | null | undefined): string {
   return `${mm}:${ss}`;
 }
 
-export function formatBytes(bytes: number | null | undefined): string {
-  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
+export function formatBytes(
+  bytes: number | null | undefined,
+  lang: AppLanguage = "id"
+): string {
+  if (
+    bytes === null ||
+    bytes === undefined ||
+    !Number.isFinite(bytes) ||
+    bytes < 0
+  ) {
     return "0 B";
   }
+  const dec = (val: string) => (lang === "id" ? val.replace(".", ",") : val);
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1).replace(".", ",")} KB`;
+  if (kb < 1024) return `${dec(kb.toFixed(1))} KB`;
   const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1).replace(".", ",")} MB`;
+  if (mb < 1024) return `${dec(mb.toFixed(1))} MB`;
   const gb = mb / 1024;
-  return `${gb.toFixed(2).replace(".", ",")} GB`;
+  return `${dec(gb.toFixed(2))} GB`;
 }
 
 export function formatDimensions(
@@ -47,16 +56,40 @@ export function formatSampleRate(hz: number | null | undefined): string | null {
   return `${hz} Hz`;
 }
 
-export function formatCount(count: number): string {
-  return count.toLocaleString("id-ID");
+export function formatBpm(bpm: number | null | undefined): string | null {
+  if (bpm === null || bpm === undefined || !Number.isFinite(bpm) || bpm <= 0) {
+    return null;
+  }
+  return `${Math.round(bpm)} BPM`;
 }
 
-export function kindLabel(kind: AssetKind): string {
+export function formatCount(count: number, lang: AppLanguage = "id"): string {
+  return count.toLocaleString(lang === "en" ? "en-US" : "id-ID");
+}
+
+export function formatShortTimestamp(
+  ms: number,
+  lang: AppLanguage = "id"
+): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "-";
+  try {
+    return new Date(ms).toLocaleString(lang === "en" ? "en-US" : "id-ID", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "-";
+  }
+}
+
+export function kindLabel(kind: AssetKind, lang: AppLanguage = "id"): string {
   switch (kind) {
     case "image":
-      return "Gambar";
+      return lang === "en" ? "Image" : "Gambar";
     case "vector":
-      return "Vektor";
+      return lang === "en" ? "Vector" : "Vektor";
     case "raw":
       return "RAW";
     case "psd":
@@ -67,6 +100,8 @@ export function kindLabel(kind: AssetKind): string {
       return "Video";
     case "lut":
       return "LUT";
+    case "preset":
+      return "Preset";
     case "font":
       return "Font";
   }
@@ -82,6 +117,8 @@ export function kindsForTab(tab: KindTabId): AssetKind[] {
       return ["video"];
     case "lut":
       return ["lut"];
+    case "preset":
+      return ["preset"];
     case "font":
       return ["font"];
     case "visual":
@@ -95,6 +132,7 @@ export function tabFromKinds(kinds: AssetKind[] | undefined): KindTabId {
     if (kinds[0] === "audio") return "audio";
     if (kinds[0] === "video") return "video";
     if (kinds[0] === "lut") return "lut";
+    if (kinds[0] === "preset") return "preset";
     if (kinds[0] === "font") return "font";
     return "visual";
   }
@@ -108,7 +146,10 @@ export function computeScrubFrameIndex(
   frameCount: number
 ): number {
   const safeFrames = Math.max(1, Math.floor(frameCount));
-  const clamped = Math.min(0.999999, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
+  const clamped = Math.min(
+    0.999999,
+    Math.max(0, Number.isFinite(ratio) ? ratio : 0)
+  );
   return Math.min(safeFrames - 1, Math.floor(clamped * safeFrames));
 }
 
@@ -134,7 +175,11 @@ export function hexToRgb(hex: string): [number, number, number] | null {
   ];
 }
 
-export function rgbToLab(r: number, g: number, b: number): [number, number, number] {
+export function rgbToLab(
+  r: number,
+  g: number,
+  b: number
+): [number, number, number] {
   const lin = (c: number) => {
     const v = c / 255;
     return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
@@ -147,7 +192,8 @@ export function rgbToLab(r: number, g: number, b: number): [number, number, numb
   const y = rl * 0.2126729 + gl * 0.7151522 + bl * 0.072175;
   const z = (rl * 0.0193339 + gl * 0.119192 + bl * 0.9503041) / 1.08883;
 
-  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const f = (t: number) =>
+    t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
   const fx = f(x);
   const fy = f(y);
   const fz = f(z);
@@ -167,5 +213,11 @@ export function deltaE76(
 
 export function hasTransparencyBg(ext: string, kind: AssetKind): boolean {
   const lower = ext.toLowerCase();
-  return kind === "vector" || lower === "png" || lower === "svg" || lower === "webp" || lower === "psd";
+  return (
+    kind === "vector" ||
+    lower === "png" ||
+    lower === "svg" ||
+    lower === "webp" ||
+    lower === "psd"
+  );
 }

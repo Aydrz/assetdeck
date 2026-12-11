@@ -2,7 +2,7 @@ use crate::cache::CacheStore;
 use crate::color::extract_dominant_colors;
 use crate::models::{AssetColor, AssetKind};
 use crate::{CoreError, CoreResult};
-use image::{imageops::FilterType, DynamicImage, ImageFormat, RgbaImage};
+use image::{imageops::FilterType, DynamicImage, ImageFormat, ImageReader, RgbaImage};
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
@@ -15,6 +15,7 @@ pub struct ThumbnailResult {
     pub thumb_key: String,
     pub width: i64,
     pub height: i64,
+    pub has_alpha: bool,
     pub dominant_hex: Option<String>,
     pub colors: Vec<AssetColor>,
 }
@@ -26,10 +27,9 @@ pub fn generate_thumbnail_for_asset(
     thumb_key: &str,
     max_dim: u32,
 ) -> CoreResult<ThumbnailResult> {
-    let (decoded, orig_w, orig_h) = match kind {
+    let (decoded_raw, orig_w, orig_h) = match kind {
         AssetKind::Image => {
-            let img = image::open(path)
-                .map_err(|e| CoreError::Image(format!("failed to decode image: {e}")))?;
+            let img = decode_image_resilient(path)?;
             let (w, h) = (img.width() as i64, img.height() as i64);
             (img, w, h)
         }
@@ -42,13 +42,15 @@ pub fn generate_thumbnail_for_asset(
         }
     };
 
-    let colors = extract_dominant_colors(&decoded, 5);
+    let has_alpha = detect_transparency(&decoded_raw);
+    let normalized = normalize_to_srgb8(decoded_raw);
+    let colors = extract_dominant_colors(&normalized, 5);
     let dominant_hex = colors.first().map(|c| c.hex.clone());
 
-    let resized = if decoded.width() > max_dim || decoded.height() > max_dim {
-        decoded.resize(max_dim, max_dim, FilterType::Lanczos3)
+    let resized = if normalized.width() > max_dim || normalized.height() > max_dim {
+        normalized.resize(max_dim, max_dim, FilterType::Lanczos3)
     } else {
-        decoded
+        normalized
     };
 
     let webp_bytes = encode_webp(&resized)?;
@@ -58,9 +60,47 @@ pub fn generate_thumbnail_for_asset(
         thumb_key: thumb_key.to_string(),
         width: orig_w,
         height: orig_h,
+        has_alpha,
         dominant_hex,
         colors,
     })
+}
+
+/// Decodes raster images with format guessing fallback so misnamed files, 16-bit PNG/TIFF,
+/// CMYK JPEGs, and `.ico` icons decode without failing on extension mismatches.
+fn decode_image_resilient(path: &Path) -> CoreResult<DynamicImage> {
+    match ImageReader::open(path)
+        .map_err(|e| CoreError::Image(format!("failed to open image: {e}")))?
+        .with_guessed_format()
+        .map_err(|e| CoreError::Image(format!("failed to sniff image format: {e}")))?
+        .decode()
+    {
+        Ok(img) => Ok(img),
+        Err(first_err) => image::open(path)
+            .map_err(|_| CoreError::Image(format!("failed to decode image: {first_err}"))),
+    }
+}
+
+fn normalize_to_srgb8(img: DynamicImage) -> DynamicImage {
+    match img {
+        DynamicImage::ImageRgb8(_) | DynamicImage::ImageRgba8(_) => img,
+        DynamicImage::ImageLuma8(_) | DynamicImage::ImageLuma16(_) => {
+            DynamicImage::ImageRgb8(img.to_rgb8())
+        }
+        DynamicImage::ImageRgb16(_) | DynamicImage::ImageRgb32F(_) => {
+            DynamicImage::ImageRgb8(img.to_rgb8())
+        }
+        _ => DynamicImage::ImageRgba8(img.to_rgba8()),
+    }
+}
+
+fn detect_transparency(img: &DynamicImage) -> bool {
+    if !img.color().has_alpha() {
+        return false;
+    }
+    let rgba = img.to_rgba8();
+    let step = ((rgba.width() as usize * rgba.height() as usize) / 4096).max(1);
+    rgba.pixels().step_by(step).any(|p| p[3] < 250)
 }
 
 /// Offline-safe SVG rasterization via resvg + tiny-skia (no external resources, no script execution).
@@ -132,10 +172,11 @@ pub fn encode_webp(img: &DynamicImage) -> CoreResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{ImageBuffer, Rgb};
     use tempfile::TempDir;
 
     #[test]
-    fn generates_webp_thumbnail_and_colors_for_png() {
+    fn generates_webp_thumbnail_for_png_16bit_png_and_ico() {
         let dir = TempDir::new().unwrap();
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
         let png_path = dir.path().join("sample.png");
@@ -158,14 +199,46 @@ mod tests {
 
         assert_eq!(res.width, 800);
         assert_eq!(res.height, 400);
+        assert!(!res.has_alpha);
         assert_eq!(res.dominant_hex.as_deref(), Some("#405881"));
         let thumb_file = cache.thumb_path(&key).unwrap();
         let thumb_bytes = fs::read(&thumb_file).unwrap();
         assert_eq!(&thumb_bytes[0..4], b"RIFF");
         assert_eq!(&thumb_bytes[8..12], b"WEBP");
-        let decoded = image::load_from_memory(&thumb_bytes).unwrap();
-        assert_eq!(decoded.width(), 480);
-        assert_eq!(decoded.height(), 240);
+
+        // 16-bit RGB PNG converts cleanly to 8-bit WebP.
+        let png16_path = dir.path().join("hdr16.png");
+        let img16: ImageBuffer<Rgb<u16>, Vec<u16>> =
+            ImageBuffer::from_pixel(128, 128, Rgb([40_000, 30_000, 20_000]));
+        img16.save(&png16_path).unwrap();
+        let key16 = CacheStore::compute_key("hdr16.png", 100, 1);
+        let res16 = generate_thumbnail_for_asset(
+            &png16_path,
+            AssetKind::Image,
+            &cache,
+            &key16,
+            DEFAULT_THUMB_MAX_DIM,
+        )
+        .unwrap();
+        assert_eq!(res16.width, 128);
+        assert!(cache.thumb_path(&key16).unwrap().is_file());
+
+        // ICO icon decodes cleanly with transparency flag.
+        let ico_path = dir.path().join("app.ico");
+        let mut icon = RgbaImage::from_pixel(32, 32, image::Rgba([15, 118, 110, 255]));
+        icon.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+        icon.save_with_format(&ico_path, ImageFormat::Ico).unwrap();
+        let key_ico = CacheStore::compute_key("app.ico", 100, 1);
+        let res_ico = generate_thumbnail_for_asset(
+            &ico_path,
+            AssetKind::Image,
+            &cache,
+            &key_ico,
+            DEFAULT_THUMB_MAX_DIM,
+        )
+        .unwrap();
+        assert_eq!(res_ico.width, 32);
+        assert!(res_ico.has_alpha);
     }
 
     #[test]

@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
+  AlertCircle,
   Check,
   CloudOff,
+  Columns2,
   Copy,
   ExternalLink,
   FolderOpen,
+  ImagePlus,
   Layers,
   Palette,
   Plus,
@@ -13,7 +16,9 @@ import {
   Tag as TagIcon,
   X,
 } from "lucide-react";
+import { startPointerDragGesture } from "../lib/dragGesture";
 import {
+  formatBpm,
   formatBytes,
   formatDimensions,
   formatDurationMs,
@@ -21,12 +26,18 @@ import {
   hasTransparencyBg,
   kindLabel,
 } from "../lib/format";
-import { resolveThumbSrc } from "../lib/ipc";
-import { startPointerDragGesture } from "../lib/dragGesture";
+import { useI18n } from "../lib/i18n";
+import {
+  isTauriRuntime,
+  previewLutImageUrl,
+  resolveThumbSrc,
+} from "../lib/ipc";
 import type {
   Asset,
   AssetDetail,
   CollectionSummary,
+  LutSamplePreset,
+  LutSpace,
   TagSummary,
 } from "../lib/types";
 
@@ -36,13 +47,18 @@ export interface InspectorPanelProps {
   loadingDetail: boolean;
   allTags: TagSummary[];
   allCollections: CollectionSummary[];
+  lutSamplePreset: LutSamplePreset;
+  lutSampleVersion: number;
   tagInputRef: RefObject<HTMLInputElement | null>;
   onOpenQuickLook: (asset: Asset) => void;
+  onOpenLutCompare: () => void;
   onOpenDefaultApp: (assetId: number) => void;
   onRevealExplorer: (assetId: number) => void;
   onCopyFiles: (assetIds: number[]) => void;
   onCopyPath: (path: string) => void;
   onReextractAsset: (assetId: number) => void;
+  onSetLutSpace: (assetId: number, space: LutSpace) => void;
+  onSetAssetAsLutSample: (assetId: number, space: LutSpace) => void;
   onStartNativeDrag: (assetIds: number[]) => void;
   onDragHint: () => void;
   onSetRating: (assetIds: number[], rating: number) => void;
@@ -65,13 +81,18 @@ export function InspectorPanel({
   loadingDetail,
   allTags,
   allCollections,
+  lutSamplePreset,
+  lutSampleVersion,
   tagInputRef,
   onOpenQuickLook,
+  onOpenLutCompare,
   onOpenDefaultApp,
   onRevealExplorer,
   onCopyFiles,
   onCopyPath,
   onReextractAsset,
+  onSetLutSpace,
+  onSetAssetAsLutSample,
   onStartNativeDrag,
   onDragHint,
   onSetRating,
@@ -83,10 +104,12 @@ export function InspectorPanel({
   onSearchSimilarColor,
   onOpenBatchTagModal,
 }: InspectorPanelProps) {
+  const { lang, t } = useI18n();
   const [tagDraft, setTagDraft] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
   const [notesSaved, setNotesSaved] = useState(false);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const [gradedPreviewUrl, setGradedPreviewUrl] = useState<string | null>(null);
   const notesTimerRef = useRef<number | null>(null);
   const lastAssetIdRef = useRef<number | null>(null);
 
@@ -103,6 +126,32 @@ export function InspectorPanel({
       setNotesDraft("");
     }
   }, [singleAsset]);
+
+  useEffect(() => {
+    if (
+      !singleAsset ||
+      isTauriRuntime() ||
+      (singleAsset.kind !== "lut" && singleAsset.kind !== "preset")
+    ) {
+      setGradedPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    const space = singleAsset.lut_space ?? "rec709";
+    void previewLutImageUrl(
+      singleAsset.id,
+      null,
+      1,
+      lutSamplePreset,
+      space
+    ).then((res) => {
+      if (!cancelled) setGradedPreviewUrl(res.url);
+      else res.revoke();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [singleAsset, lutSamplePreset, lutSampleVersion]);
 
   useEffect(() => {
     return () => {
@@ -150,45 +199,57 @@ export function InspectorPanel({
   const attachedCollectionIds = new Set(
     (detail?.collections ?? []).map((c) => c.id)
   );
-  const attachedTagIds = new Set((detail?.tags ?? []).map((t) => t.id));
+  const attachedTagIds = new Set((detail?.tags ?? []).map((item) => item.id));
   const tagSuggestions = allTags
     .filter(
-      (t) =>
-        !attachedTagIds.has(t.id) &&
+      (item) =>
+        !attachedTagIds.has(item.id) &&
         (tagDraft.trim() === "" ||
-          t.name.toLowerCase().includes(tagDraft.trim().toLowerCase()))
+          item.name.toLowerCase().includes(tagDraft.trim().toLowerCase()))
     )
     .slice(0, 5);
 
+  const canCompareSelectedLuts =
+    selectedAssets.length >= 2 &&
+    selectedAssets.length <= 6 &&
+    selectedAssets.every((a) => a.kind === "lut" || a.kind === "preset");
+
+  const previewThumb = singleAsset
+    ? !isTauriRuntime() &&
+      (singleAsset.kind === "lut" || singleAsset.kind === "preset") &&
+      gradedPreviewUrl
+      ? gradedPreviewUrl
+      : resolveThumbSrc(singleAsset)
+    : null;
+
   return (
     <aside
-      aria-label="Inspektor aset"
+      aria-label={t.inspectorAria}
       className="flex w-[296px] shrink-0 flex-col overflow-y-auto border-l border-[var(--border-hairline)] bg-[var(--bg-surface)]"
     >
       {selectedAssets.length === 0 && (
         <div className="flex flex-1 flex-col justify-between p-4">
           <div className="mt-8 text-center">
             <h2 className="text-xs font-medium text-[var(--text-primary)]">
-              Inspektor Aset
+              {t.inspectorTitle}
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
-              Pilih satu aset di grid untuk melihat metadata teknis, palet warna
-              dominan, tag, dan catatan.
+              {t.inspectorEmptyBody}
             </p>
           </div>
 
           <div className="rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-3">
             <p className="mb-2 text-[11px] font-medium text-[var(--text-secondary)]">
-              Pintasan Cepat
+              {t.shortcutsHeading}
             </p>
             <dl className="space-y-1.5 text-[11px]">
               {[
-                ["Cari Aset", "Ctrl+K"],
-                ["Pratinjau Penuh", "Space"],
-                ["Tambah Tag", "T"],
-                ["Favorit", "F"],
-                ["Rating", "1-5"],
-                ["Salin File", "Ctrl+C"],
+                [t.shortcutSearch, "Ctrl+K"],
+                [t.shortcutQuickLook, "Space"],
+                [t.shortcutAddTag, "T"],
+                [t.shortcutFavorite, "F"],
+                [t.shortcutRating, "1-5"],
+                [t.shortcutCopyFiles, "Ctrl+C"],
               ].map(([label, kbd]) => (
                 <div
                   key={label}
@@ -209,15 +270,28 @@ export function InspectorPanel({
         <div className="space-y-4 p-4">
           <div>
             <h2 className="text-sm font-medium text-[var(--text-primary)]">
-              {selectedAssets.length} aset terpilih
+              {t.selectedCountTitle(selectedAssets.length)}
             </h2>
             <p className="font-mono-tabular mt-1 text-xs text-[var(--text-muted)]">
-              Total ukuran{" "}
-              {formatBytes(
-                selectedAssets.reduce((sum, a) => sum + a.size_bytes, 0)
+              {t.totalSizeLabel(
+                formatBytes(
+                  selectedAssets.reduce((sum, a) => sum + a.size_bytes, 0),
+                  lang
+                )
               )}
             </p>
           </div>
+
+          {canCompareSelectedLuts && (
+            <button
+              type="button"
+              onClick={onOpenLutCompare}
+              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] border border-[var(--accent-ink)] bg-[var(--accent-subtle)] px-3 text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--bg-elevated)]"
+            >
+              <Columns2 size={14} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t.compareWallBtn(selectedAssets.length)}</span>
+            </button>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -226,17 +300,15 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
               <TagIcon size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span>Tag Massal</span>
+              <span>{t.batchTagBtn}</span>
             </button>
             <button
               type="button"
-              onClick={() =>
-                onCopyFiles(selectedAssets.map((a) => a.id))
-              }
+              onClick={() => onCopyFiles(selectedAssets.map((a) => a.id))}
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
               <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span>Salin File</span>
+              <span>{t.copyFilesBtn}</span>
             </button>
             <button
               type="button"
@@ -249,7 +321,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
               <Star size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span>Favorit</span>
+              <span>{t.favoriteBtn}</span>
             </button>
             <button
               type="button"
@@ -270,7 +342,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-2.5 text-xs font-medium text-[var(--accent-on-solid)] hover:bg-[var(--accent-solid-hover)]"
             >
               <ExternalLink size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span>Seret Keluar</span>
+              <span>{t.dragOutBtn}</span>
             </button>
           </div>
         </div>
@@ -281,7 +353,7 @@ export function InspectorPanel({
           <button
             type="button"
             onClick={() => onOpenQuickLook(singleAsset)}
-            aria-label={`Buka pratinjau penuh untuk ${singleAsset.filename}`}
+            aria-label={t.openQuickLookAria(singleAsset.filename)}
             className={[
               "group relative flex w-full items-center justify-center overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-rail)]",
               hasTransparencyBg(singleAsset.ext, singleAsset.kind)
@@ -290,9 +362,9 @@ export function InspectorPanel({
             ].join(" ")}
             style={{ aspectRatio: "16 / 10" }}
           >
-            {resolveThumbSrc(singleAsset) ? (
+            {previewThumb ? (
               <img
-                src={resolveThumbSrc(singleAsset)!}
+                src={previewThumb}
                 alt={singleAsset.filename}
                 width={264}
                 height={165}
@@ -335,7 +407,7 @@ export function InspectorPanel({
               </span>
             ) : (
               <span className="font-mono-tabular text-xs text-[var(--text-muted)]">
-                {kindLabel(singleAsset.kind)} {singleAsset.ext.toUpperCase()}
+                {kindLabel(singleAsset.kind, lang)} {singleAsset.ext.toUpperCase()}
               </span>
             )}
             <span
@@ -345,7 +417,7 @@ export function InspectorPanel({
                 color: "var(--media-scrim-ink)",
               }}
             >
-              Quick Look
+              {t.quickLookLabel}
             </span>
           </button>
 
@@ -354,12 +426,19 @@ export function InspectorPanel({
               <h2 className="min-w-0 break-all text-xs font-medium text-[var(--text-primary)]">
                 {singleAsset.filename}
               </h2>
-              {singleAsset.is_missing && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--status-warn)]">
-                  <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Luring</span>
-                </span>
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {singleAsset.has_alpha && (
+                  <span className="font-mono-tabular rounded bg-[var(--accent-secondary-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-secondary)]">
+                    ALPHA
+                  </span>
+                )}
+                {singleAsset.is_missing && (
+                  <span className="inline-flex items-center gap-1 rounded bg-[var(--bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--status-warn)]">
+                    <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.offlineBadge}</span>
+                  </span>
+                )}
+              </div>
             </div>
             <p
               className="font-mono-tabular mt-1 truncate text-xs text-[var(--text-muted)]"
@@ -369,6 +448,88 @@ export function InspectorPanel({
             </p>
           </div>
 
+          {singleAsset.index_status === "error" && (
+            <div
+              role="alert"
+              data-testid="inspector-error-box"
+              className="space-y-2 rounded-[var(--radius-control)] border border-[var(--status-err)] bg-[var(--bg-rail)] p-3"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--status-err)]">
+                <AlertCircle size={14} strokeWidth={1.5} aria-hidden="true" />
+                <span>{t.errorSectionTitle}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                {singleAsset.error_msg ?? t.previewFailed}
+              </p>
+              <button
+                type="button"
+                disabled={singleAsset.is_missing}
+                onClick={() => onReextractAsset(singleAsset.id)}
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-3 text-xs font-medium text-[var(--accent-on-solid)] hover:bg-[var(--accent-solid-hover)] disabled:opacity-50"
+              >
+                <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                <span>{t.rescanAssetBtn}</span>
+              </button>
+            </div>
+          )}
+
+          {singleAsset.kind === "lut" && (
+            <div
+              data-testid="inspector-lut-space-toggle"
+              className="space-y-2 border-t border-[var(--border-subtle)] pt-3"
+            >
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                {t.lutSpaceHeading}
+              </span>
+              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={t.lutSpaceHeading}>
+                {(["log", "rec709"] as LutSpace[]).map((space) => {
+                  const active = (singleAsset.lut_space ?? "rec709") === space;
+                  return (
+                    <button
+                      key={space}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onSetLutSpace(singleAsset.id, space)}
+                      className={[
+                        "font-mono-tabular h-8 rounded-[var(--radius-control)] border text-xs font-medium transition-colors",
+                        active
+                          ? "border-[var(--accent-ink)] bg-[var(--accent-subtle)] text-[var(--accent-ink)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]",
+                      ].join(" ")}
+                    >
+                      {space === "log" ? "LOG" : "REC.709"}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t.lutSpaceHelp}
+              </p>
+            </div>
+          )}
+
+          {(singleAsset.kind === "image" || singleAsset.kind === "raw") &&
+            !singleAsset.is_missing && (
+              <div className="grid grid-cols-1 gap-1.5 border-t border-[var(--border-subtle)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => onSetAssetAsLutSample(singleAsset.id, "rec709")}
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+                >
+                  <ImagePlus size={13} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.setSampleRec709Btn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetAssetAsLutSample(singleAsset.id, "log")}
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+                >
+                  <ImagePlus size={13} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.setSampleLogBtn}</span>
+                </button>
+              </div>
+            )}
+
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -377,7 +538,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-50"
             >
               <ExternalLink size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Buka File</span>
+              <span>{t.openFileBtn}</span>
             </button>
             <button
               type="button"
@@ -386,7 +547,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-50"
             >
               <FolderOpen size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Explorer</span>
+              <span>{t.explorerBtn}</span>
             </button>
             <button
               type="button"
@@ -395,7 +556,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:opacity-50"
             >
               <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Salin File</span>
+              <span>{t.copyFilesBtn}</span>
             </button>
             <button
               type="button"
@@ -403,7 +564,7 @@ export function InspectorPanel({
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
             >
               <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Salin Jalur</span>
+              <span>{t.copyPathBtn}</span>
             </button>
             <button
               type="button"
@@ -412,19 +573,23 @@ export function InspectorPanel({
               className="col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
               <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>Pindai Ulang</span>
+              <span>{t.rescanAssetBtn}</span>
             </button>
           </div>
 
           <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-            <div className="flex items-center gap-0.5" role="group" aria-label="Rating bintang">
+            <div
+              className="flex items-center gap-0.5"
+              role="group"
+              aria-label={t.ratingGroupAria}
+            >
               {[1, 2, 3, 4, 5].map((star) => {
                 const filled = singleAsset.rating >= star;
                 return (
                   <button
                     key={star}
                     type="button"
-                    aria-label={`Beri rating ${star} bintang`}
+                    aria-label={t.rateStarAria(star)}
                     aria-pressed={singleAsset.rating === star}
                     onClick={() =>
                       onSetRating(
@@ -464,7 +629,7 @@ export function InspectorPanel({
                 fill={singleAsset.is_favorite ? "currentColor" : "none"}
                 aria-hidden="true"
               />
-              <span>Favorit</span>
+              <span>{t.favoriteBtn}</span>
             </button>
           </div>
 
@@ -473,7 +638,7 @@ export function InspectorPanel({
               htmlFor="inspector-tag-input"
               className="mb-2 block text-xs font-medium text-[var(--text-secondary)]"
             >
-              Tag
+              {t.tagHeading}
             </label>
             <div className="mb-2 flex flex-wrap gap-2">
               {(detail?.tags ?? []).map((tag) => (
@@ -484,7 +649,7 @@ export function InspectorPanel({
                   <span>#{tag.name}</span>
                   <button
                     type="button"
-                    aria-label={`Lepas tag ${tag.name}`}
+                    aria-label={t.removeTagAria(tag.name)}
                     onClick={() => onDetachTag([singleAsset.id], tag.id)}
                     className="flex h-4 w-4 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                   >
@@ -494,7 +659,7 @@ export function InspectorPanel({
               ))}
               {!loadingDetail && (detail?.tags.length ?? 0) === 0 && (
                 <span className="text-xs text-[var(--text-muted)]">
-                  Belum ada tag
+                  {t.noTagsYet}
                 </span>
               )}
             </div>
@@ -506,12 +671,12 @@ export function InspectorPanel({
                 type="text"
                 value={tagDraft}
                 onChange={(e) => setTagDraft(e.target.value)}
-                placeholder="Tambah tag baru"
+                placeholder={t.addTagPlaceholder}
                 className="h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-ink)]"
               />
               <button
                 type="submit"
-                aria-label="Tambahkan tag"
+                aria-label={t.addTagAria}
                 className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -541,7 +706,7 @@ export function InspectorPanel({
             <div className="border-t border-[var(--border-subtle)] pt-3">
               <span className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
                 <Layers size={13} strokeWidth={1.5} aria-hidden="true" />
-                <span>Koleksi</span>
+                <span>{t.collectionsHeading}</span>
               </span>
               <div className="space-y-1">
                 {manualCollections.map((col) => {
@@ -576,25 +741,28 @@ export function InspectorPanel({
               <div className="mb-2 flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
                   <Palette size={13} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Warna Dominan</span>
+                  <span>{t.colorLabel}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => onSearchSimilarColor(detail.colors[0].hex)}
                   className="text-[11px] font-medium text-[var(--accent-ink)] hover:underline"
                 >
-                  Cari Serupa
+                  {t.sortColor}
                 </button>
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {detail.colors.slice(0, 5).map((col) => {
                   const isCopied = copiedHex === col.hex;
                   return (
-                    <div key={col.rank} className="flex flex-col items-center gap-1">
+                    <div
+                      key={col.rank}
+                      className="flex flex-col items-center gap-1"
+                    >
                       <button
                         type="button"
-                        aria-label={`Salin warna ${col.hex}`}
-                        title={`Klik untuk menyalin ${col.hex}`}
+                        aria-label={`${t.copyShort} ${col.hex}`}
+                        title={col.hex}
                         onClick={() => void handleCopyHex(col.hex)}
                         className="flex h-8 w-full items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)]"
                         style={{ backgroundColor: col.hex }}
@@ -611,7 +779,7 @@ export function InspectorPanel({
                       <button
                         type="button"
                         onClick={() => onSearchSimilarColor(col.hex)}
-                        title={`Cari warna mirip ${col.hex}`}
+                        title={col.hex}
                         className="font-mono-tabular text-xs text-[var(--text-muted)] hover:text-[var(--accent-ink)]"
                       >
                         {col.hex.slice(1)}
@@ -629,11 +797,11 @@ export function InspectorPanel({
                 htmlFor="inspector-notes-textarea"
                 className="text-xs font-medium text-[var(--text-secondary)]"
               >
-                Catatan
+                {t.notesHeading}
               </label>
               {notesSaved && (
                 <span className="text-[11px] text-[var(--status-ok)]">
-                  Tersimpan
+                  {t.savedShort}
                 </span>
               )}
             </div>
@@ -642,53 +810,58 @@ export function InspectorPanel({
               rows={3}
               value={notesDraft}
               onChange={(e) => handleNotesChange(e.target.value)}
-              placeholder="Tulis catatan produksi atau kata kunci"
+              placeholder={t.notesPlaceholder}
               className="w-full resize-none rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-ink)]"
             />
           </div>
 
           <div className="border-t border-[var(--border-subtle)] pt-3">
             <span className="mb-2 block text-xs font-medium text-[var(--text-secondary)]">
-              Info Teknis
+              {t.techInfoHeading}
             </span>
             <dl className="divide-y divide-[var(--border-subtle)] text-xs">
               {[
-                ["Jenis", kindLabel(singleAsset.kind)],
-                ["Format", singleAsset.ext.toUpperCase()],
-                ["Ukuran", formatBytes(singleAsset.size_bytes)],
+                [t.metaKind, kindLabel(singleAsset.kind, lang)],
+                [t.metaFormat, singleAsset.ext.toUpperCase()],
+                [t.metaSize, formatBytes(singleAsset.size_bytes, lang)],
                 [
-                  "Dimensi",
+                  t.metaDimensions,
                   formatDimensions(singleAsset.width, singleAsset.height),
                 ],
                 [
-                  "Durasi",
+                  t.metaDuration,
                   singleAsset.duration_ms !== null
                     ? formatDurationMs(singleAsset.duration_ms)
                     : null,
                 ],
+                [t.metaSampleRate, formatSampleRate(singleAsset.sample_rate)],
+                [t.metaBpm, formatBpm(singleAsset.audio_bpm)],
+                [t.metaFontFamily, singleAsset.font_family],
                 [
-                  "Sample Rate",
-                  formatSampleRate(singleAsset.sample_rate),
-                ],
-                [
-                  "Keluarga Font",
-                  singleAsset.font_family,
-                ],
-                [
-                  "Ukuran LUT",
+                  t.metaLutSize,
                   singleAsset.lut_size
                     ? `${singleAsset.lut_size}x${singleAsset.lut_size}x${singleAsset.lut_size}`
                     : null,
                 ],
                 [
-                  "Status",
+                  t.metaColorSpace,
+                  singleAsset.lut_space
+                    ? singleAsset.lut_space === "log"
+                      ? "LOG"
+                      : "REC.709"
+                    : null,
+                ],
+                [t.metaPack, singleAsset.pack_name],
+                [t.metaAlpha, singleAsset.has_alpha ? t.metaAlphaYes : null],
+                [
+                  t.metaStatus,
                   singleAsset.is_missing
-                    ? "Luring"
+                    ? t.statusOffline
                     : singleAsset.index_status === "ready"
-                      ? "Tersedia"
+                      ? t.statusAvailable
                       : singleAsset.index_status === "pending"
-                        ? "Memproses"
-                        : "Galat",
+                        ? t.statusProcessing
+                        : t.metaStatusError,
                 ],
               ]
                 .filter((row): row is [string, string] => Boolean(row[1]))

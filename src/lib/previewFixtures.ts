@@ -5,14 +5,29 @@ import type {
   Asset,
   AssetColor,
   AssetDetail,
+  AssetKind,
   AssetMetaPatch,
+  AudioTrimResult,
   CacheStats,
+  CategoryBranch,
+  CategoryBranchKey,
+  CategoryTree,
   Collection,
   CollectionMutation,
   CollectionSummary,
   DragResult,
+  DuplicateGroup,
+  DuplicateReport,
+  LutSamplePreset,
+  LutSpace,
+  OrganizeExecuteRequest,
+  OrganizeExecutionResult,
+  OrganizePlan,
+  OrganizePlanItem,
+  OrganizePlanRequest,
   PurgeResult,
   RemoveSummary,
+  ScaffoldResult,
   ScanSummary,
   SearchFacets,
   SearchPage,
@@ -20,17 +35,29 @@ import type {
   Tag,
   TagMutation,
   TagSummary,
+  TrashDuplicatesResult,
+  UndoBatchSummary,
+  UndoExecutionResult,
   WatchedFolder,
   WatchedFolderSummary,
 } from "./types";
 
-function svgToDataUrl(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.trim())}`;
-}
+export const SAMPLE_PHOTOS: Record<
+  "daylight" | "dusk",
+  Record<LutSpace, string>
+> = {
+  daylight: {
+    rec709: "/samples/sample_rec709.jpg",
+    log: "/samples/sample_log.jpg",
+  },
+  dusk: {
+    rec709: "/samples/sample_dusk_rec709.jpg",
+    log: "/samples/sample_dusk_log.jpg",
+  },
+};
 
-function createToneWavDataUrl(freqHz: number): string {
+function createToneWavDataUrl(freqHz: number, durationSec = 1.6): string {
   const sampleRate = 8000;
-  const durationSec = 1.2;
   const numSamples = Math.floor(sampleRate * durationSec);
   const bytesPerSample = 2;
   const dataSize = numSamples * bytesPerSample;
@@ -59,7 +86,7 @@ function createToneWavDataUrl(freqHz: number): string {
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / sampleRate;
-    const env = Math.min(1, t * 18) * Math.exp(-t * 3.2);
+    const env = Math.min(1, t * 18) * Math.exp(-t * 2.4);
     const val = Math.sin(2 * Math.PI * freqHz * t) * 0.22 * env;
     view.setInt16(
       44 + i * 2,
@@ -76,259 +103,6 @@ function createToneWavDataUrl(freqHz: number): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-function makeAnamorphicHarborRawSvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
-      <defs>
-        <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#131c2e"/>
-          <stop offset="48%" stop-color="#2b4162"/>
-          <stop offset="68%" stop-color="#c4824c"/>
-          <stop offset="72%" stop-color="#1d2b3f"/>
-          <stop offset="100%" stop-color="#0f1726"/>
-        </linearGradient>
-        <linearGradient id="streak" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#f2b872" stop-opacity="0"/>
-          <stop offset="50%" stop-color="#f2b872" stop-opacity="0.85"/>
-          <stop offset="100%" stop-color="#f2b872" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <rect width="480" height="320" fill="url(#dusk)"/>
-      <rect y="0" width="480" height="24" fill="#0b0e14"/>
-      <rect y="296" width="480" height="24" fill="#0b0e14"/>
-      <path d="M46 218 V120 L132 82 M46 144 H116 M78 218 V106 M78 134 L46 164 M78 164 L46 194" stroke="#111827" stroke-width="5" fill="none"/>
-      <path d="M320 218 V146 L392 118 M352 218 V134 M320 162 H380" stroke="#111827" stroke-width="4" fill="none"/>
-      <rect x="0" y="214" width="480" height="10" fill="#111827"/>
-      <rect x="148" y="206" width="84" height="10" fill="#182235"/>
-      <rect x="236" y="196" width="42" height="20" fill="#151f30"/>
-      <rect x="96" y="212" width="150" height="3" fill="url(#streak)"/>
-      <rect x="280" y="212" width="110" height="2.5" fill="url(#streak)"/>
-      <rect x="130" y="236" width="110" height="2.5" fill="url(#streak)" opacity="0.6"/>
-      <rect x="155" y="252" width="76" height="2" fill="url(#streak)" opacity="0.45"/>
-      <rect x="304" y="242" width="68" height="2" fill="url(#streak)" opacity="0.5"/>
-      <rect x="18" y="268" width="444" height="1" fill="#8ca4c4" opacity="0.16"/>
-    </svg>
-  `);
-}
-
-function makeAerialBridgeSvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270">
-      <defs>
-        <linearGradient id="river" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#111d2c"/>
-          <stop offset="55%" stop-color="#1e354d"/>
-          <stop offset="100%" stop-color="#101b29"/>
-        </linearGradient>
-      </defs>
-      <rect width="480" height="270" fill="url(#river)"/>
-      <g stroke="#5b7ea1" stroke-opacity="0.16" stroke-width="1">
-        <path d="M0 44 Q120 34 240 48 T480 40" fill="none"/>
-        <path d="M0 112 Q140 124 280 108 T480 118" fill="none"/>
-        <path d="M0 218 Q160 206 320 222 T480 212" fill="none"/>
-      </g>
-      <polygon points="0,162 480,74 480,126 0,214" fill="#232c3b"/>
-      <line x1="0" y1="188" x2="480" y2="100" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="10 8" opacity="0.7"/>
-      <line x1="0" y1="164" x2="480" y2="76" stroke="#cbd5e1" stroke-width="1.5" opacity="0.45"/>
-      <line x1="0" y1="212" x2="480" y2="124" stroke="#cbd5e1" stroke-width="1.5" opacity="0.45"/>
-      <g stroke="#d8e3f0" stroke-width="1.2" opacity="0.5">
-        <line x1="214" y1="42" x2="96" y2="152"/>
-        <line x1="214" y1="42" x2="146" y2="142"/>
-        <line x1="214" y1="42" x2="276" y2="118"/>
-        <line x1="214" y1="42" x2="334" y2="106"/>
-      </g>
-      <rect x="206" y="34" width="16" height="176" rx="3" fill="#405881" transform="rotate(-10 214 122)"/>
-      <circle cx="92" cy="171" r="3" fill="#f0a960"/>
-      <circle cx="176" cy="156" r="3" fill="#f0a960"/>
-      <circle cx="294" cy="134" r="3" fill="#f0a960"/>
-      <circle cx="392" cy="116" r="3" fill="#f0a960"/>
-    </svg>
-  `);
-}
-
-function makeFilmBurnOverlaySvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270">
-      <defs>
-        <radialGradient id="burnA" cx="72%" cy="38%" r="58%">
-          <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.92"/>
-          <stop offset="42%" stop-color="#c2410c" stop-opacity="0.62"/>
-          <stop offset="100%" stop-color="#141118" stop-opacity="0"/>
-        </radialGradient>
-        <radialGradient id="burnB" cx="22%" cy="74%" r="44%">
-          <stop offset="0%" stop-color="#ea580c" stop-opacity="0.72"/>
-          <stop offset="60%" stop-color="#4c1d24" stop-opacity="0.35"/>
-          <stop offset="100%" stop-color="#141118" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-      <rect width="480" height="270" fill="#121016"/>
-      <rect width="480" height="270" fill="url(#burnA)"/>
-      <rect width="480" height="270" fill="url(#burnB)"/>
-      <rect x="0" y="0" width="28" height="270" fill="#090a0e"/>
-      <rect x="452" y="0" width="28" height="270" fill="#090a0e"/>
-      <g fill="#222633">
-        <rect x="7" y="18" width="14" height="22" rx="3"/>
-        <rect x="7" y="64" width="14" height="22" rx="3"/>
-        <rect x="7" y="110" width="14" height="22" rx="3"/>
-        <rect x="7" y="156" width="14" height="22" rx="3"/>
-        <rect x="7" y="202" width="14" height="22" rx="3"/>
-        <rect x="459" y="18" width="14" height="22" rx="3"/>
-        <rect x="459" y="64" width="14" height="22" rx="3"/>
-        <rect x="459" y="110" width="14" height="22" rx="3"/>
-        <rect x="459" y="156" width="14" height="22" rx="3"/>
-        <rect x="459" y="202" width="14" height="22" rx="3"/>
-      </g>
-      <rect x="34" y="16" width="412" height="238" rx="4" fill="none" stroke="#f8fafc" stroke-opacity="0.14"/>
-    </svg>
-  `);
-}
-
-function makeStudioCameraCutoutSvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
-      <defs>
-        <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#3a4252"/>
-          <stop offset="100%" stop-color="#1c212c"/>
-        </linearGradient>
-        <radialGradient id="glass" cx="38%" cy="34%" r="64%">
-          <stop offset="0%" stop-color="#8ba8d6" stop-opacity="0.72"/>
-          <stop offset="48%" stop-color="#1e3a4c"/>
-          <stop offset="100%" stop-color="#0d131c"/>
-        </radialGradient>
-      </defs>
-      <g transform="translate(88,52)">
-        <rect x="24" y="38" width="256" height="172" rx="18" fill="url(#body)" stroke="#64748b" stroke-opacity="0.45" stroke-width="2"/>
-        <path d="M98 38 L118 12 H186 L206 38 Z" fill="#2c3342" stroke="#64748b" stroke-opacity="0.45" stroke-width="2"/>
-        <rect x="44" y="24" width="32" height="14" rx="4" fill="#c97b52"/>
-        <circle cx="164" cy="126" r="64" fill="#11151d" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="3"/>
-        <circle cx="164" cy="126" r="50" fill="#1a2230" stroke="#475569" stroke-width="2"/>
-        <circle cx="164" cy="126" r="38" fill="url(#glass)"/>
-        <circle cx="148" cy="110" r="9" fill="#f1f5f9" opacity="0.5"/>
-        <circle cx="248" cy="70" r="6" fill="#2dd4bf"/>
-      </g>
-    </svg>
-  `);
-}
-
-function makeBroadcastLowerThirdPsdSvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
-      <rect width="480" height="320" fill="#141923"/>
-      <rect x="24" y="20" width="432" height="280" fill="none" stroke="#64748b" stroke-opacity="0.32" stroke-dasharray="6 4"/>
-      <rect x="44" y="36" width="392" height="248" fill="none" stroke="#64748b" stroke-opacity="0.2" stroke-dasharray="4 4"/>
-      <rect x="348" y="44" width="76" height="20" rx="4" fill="#232c3d"/>
-      <rect x="358" y="51" width="56" height="6" rx="2" fill="#94a3b8"/>
-      <g transform="translate(52,202)">
-        <rect x="0" y="0" width="296" height="64" rx="8" fill="#1e2738" stroke="#8ba8d6" stroke-opacity="0.45"/>
-        <rect x="14" y="14" width="6" height="36" rx="3" fill="#2dd4bf"/>
-        <rect x="32" y="16" width="164" height="12" rx="3" fill="#f1f5f9"/>
-        <rect x="32" y="36" width="118" height="8" rx="2" fill="#94a3b8"/>
-        <rect x="234" y="20" width="48" height="22" rx="4" fill="#405881"/>
-      </g>
-    </svg>
-  `);
-}
-
-function makeDekSlateVectorSvg(): string {
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320">
-      <g transform="translate(150,70)">
-        <path d="M18 158 V46 L46 18 H158 L116 60 H60 V116 Z" fill="#8ba8d6"/>
-        <path d="M32 172 L172 32 V84 L84 172 Z" fill="#405881"/>
-        <path d="M114 172 L172 114 V172 Z" fill="#2dd4bf"/>
-      </g>
-    </svg>
-  `);
-}
-
-function makeColorCheckerLutSvg(
-  patches: string[],
-  ramp: [string, string, string],
-  label: string
-): string {
-  const rects = patches
-    .slice(0, 12)
-    .map((hex, i) => {
-      const col = i % 6;
-      const row = Math.floor(i / 6);
-      const x = 30 + col * 72;
-      const y = 132 + row * 72;
-      return `<rect x="${x}" y="${y}" width="60" height="58" rx="6" fill="${hex}" stroke="#ffffff" stroke-opacity="0.16"/>`;
-    })
-    .join("");
-  return svgToDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">
-      <defs>
-        <linearGradient id="lutRamp" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="${ramp[0]}"/>
-          <stop offset="50%" stop-color="${ramp[1]}"/>
-          <stop offset="100%" stop-color="${ramp[2]}"/>
-        </linearGradient>
-      </defs>
-      <rect width="480" height="300" fill="#131720"/>
-      <rect x="30" y="28" width="420" height="58" rx="8" fill="url(#lutRamp)"/>
-      <g>
-        <rect x="30" y="98" width="70" height="18" rx="3" fill="#181c22"/>
-        <rect x="100" y="98" width="70" height="18" rx="3" fill="#3b4252"/>
-        <rect x="170" y="98" width="70" height="18" rx="3" fill="#64748b"/>
-        <rect x="240" y="98" width="70" height="18" rx="3" fill="#94a3b8"/>
-        <rect x="310" y="98" width="70" height="18" rx="3" fill="#cbd5e1"/>
-        <rect x="380" y="98" width="70" height="18" rx="3" fill="#f1f5f9"/>
-      </g>
-      ${rects}
-      <text x="450" y="286" fill="#94a3b8" font-size="11" font-family="monospace" text-anchor="end">${label}</text>
-    </svg>
-  `);
-}
-
-function makeBridgeSpriteSvg(): string {
-  const frames: string[] = [];
-  for (let i = 0; i < 10; i++) {
-    const x = i * 320;
-    const shift = i * 16;
-    const sec = (i * 1.2).toFixed(1);
-    frames.push(`
-      <g>
-        <rect x="${x}" y="0" width="320" height="180" fill="#132234"/>
-        <polygon points="${x},118 ${x + 320},54 ${x + 320},92 ${x},156" fill="#253042"/>
-        <rect x="${x + 120 + shift * 0.6}" y="22" width="12" height="122" rx="2" fill="#405881"/>
-        <circle cx="${x + 70 + shift}" cy="108" r="3" fill="#f0a960"/>
-        <circle cx="${x + 190 + shift * 0.4}" cy="84" r="3" fill="#f0a960"/>
-        <rect x="${x + 10}" y="10" width="52" height="18" rx="4" fill="#0d1017" opacity="0.78"/>
-        <text x="${x + 36}" y="23" fill="#f1f5f9" font-size="10" font-family="monospace" text-anchor="middle">00:0${sec}</text>
-      </g>
-    `);
-  }
-  return svgToDataUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3200 180" width="3200" height="180">${frames.join("")}</svg>`
-  );
-}
-
-function makeFilmBurnSpriteSvg(): string {
-  const frames: string[] = [];
-  for (let i = 0; i < 10; i++) {
-    const x = i * 320;
-    const cx = x + 48 + i * 26;
-    const r = 46 + (i % 4) * 14;
-    const sec = (i * 0.5).toFixed(1);
-    frames.push(`
-      <g>
-        <rect x="${x}" y="0" width="320" height="180" fill="#121016"/>
-        <circle cx="${cx}" cy="90" r="${r}" fill="#ea580c" opacity="0.65"/>
-        <circle cx="${cx + 22}" cy="76" r="${Math.round(r * 0.55)}" fill="#f59e0b" opacity="0.8"/>
-        <rect x="${x}" y="0" width="14" height="180" fill="#090a0e"/>
-        <rect x="${x + 306}" y="0" width="14" height="180" fill="#090a0e"/>
-        <rect x="${x + 20}" y="10" width="52" height="18" rx="4" fill="#0d1017" opacity="0.78"/>
-        <text x="${x + 46}" y="23" fill="#f1f5f9" font-size="10" font-family="monospace" text-anchor="middle">00:0${sec}</text>
-      </g>
-    `);
-  }
-  return svgToDataUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3200 180" width="3200" height="180">${frames.join("")}</svg>`
-  );
-}
-
 function makeWaveform(seed: number, style: "whoosh" | "pad" | "hit"): number[] {
   const peaks: number[] = [];
   for (let i = 0; i < 96; i++) {
@@ -339,7 +113,10 @@ function makeWaveform(seed: number, style: "whoosh" | "pad" | "hit"): number[] {
     } else if (style === "hit") {
       env = Math.exp(-t * 3.8) * 0.95 + 0.08;
     } else {
-      env = 0.35 + 0.45 * Math.sin(t * Math.PI) + 0.14 * Math.sin(t * 17 + seed);
+      env =
+        0.35 +
+        0.45 * Math.sin(t * Math.PI) +
+        0.14 * Math.sin(t * 17 + seed);
     }
     const ripple = 0.72 + 0.28 * Math.abs(Math.sin(i * 0.9 + seed * 3.1));
     peaks.push(Math.max(14, Math.min(250, Math.round(env * ripple * 245))));
@@ -363,63 +140,202 @@ function colorsFromHexes(hexes: string[]): AssetColor[] {
   });
 }
 
-export const PREVIEW_LUT_BEFORE_SVG = makeColorCheckerLutSvg(
-  [
-    "#735a4b",
-    "#c49c87",
-    "#60758c",
-    "#5b6d54",
-    "#7d7291",
-    "#63948b",
-    "#c97c42",
-    "#4f6590",
-    "#b05b62",
-    "#5e4c6d",
-    "#8da356",
-    "#d4a448",
-  ],
-  ["#283342", "#69798c", "#c8d0db"],
-  "S-LOG3 NETRAL"
-);
+type PreviewLookId =
+  | "slog3-teal-amber"
+  | "kodak-warm-709"
+  | "slog3-fuji-chrome"
+  | "xmp-editorial-matte"
+  | "xmp-bluehour-cinema";
 
-export const PREVIEW_LUT_AFTER_MAP: Record<number, string> = {
-  7: makeColorCheckerLutSvg(
-    [
-      "#594238",
-      "#d49876",
-      "#295e6a",
-      "#36635b",
-      "#485c75",
-      "#2aa89c",
-      "#e0843c",
-      "#254f70",
-      "#ba4b4d",
-      "#364059",
-      "#588560",
-      "#e8a446",
-    ],
-    ["#122733", "#1f6a73", "#e69c57"],
-    "TEAL AMBER 33"
-  ),
-  8: makeColorCheckerLutSvg(
-    [
-      "#6e4b35",
-      "#d9aa82",
-      "#4c6070",
-      "#636b45",
-      "#786066",
-      "#6e8c78",
-      "#d9873d",
-      "#45526b",
-      "#b85c4f",
-      "#594148",
-      "#9ba14f",
-      "#e3b154",
-    ],
-    ["#2b211a", "#7a5b43", "#e3ba86"],
-    "KODAK WARM 17"
-  ),
+const LOOK_BY_ASSET_ID: Record<number, PreviewLookId> = {
+  7: "slog3-teal-amber",
+  8: "kodak-warm-709",
+  9: "slog3-fuji-chrome",
+  10: "xmp-editorial-matte",
+  11: "xmp-bluehour-cinema",
 };
+
+const loadedImages = new Map<string, Promise<HTMLImageElement | null>>();
+const gradedCache = new Map<string, string>();
+
+function loadBrowserImage(url: string): Promise<HTMLImageElement | null> {
+  if (typeof window === "undefined" || typeof Image === "undefined") {
+    return Promise.resolve(null);
+  }
+  const existing = loadedImages.get(url);
+  if (existing) return existing;
+  const promise = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  loadedImages.set(url, promise);
+  return promise;
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function applySCurve(v: number, strength: number): number {
+  const s = v * v * (3 - 2 * v);
+  return v + (s - v) * strength;
+}
+
+function decodeSLog3Approx(v: number): number {
+  // Approximate S-Log3-to-Rec.709 display transform for browser preview.
+  const lifted = (v - 0.095) / 0.72;
+  const clamped = clamp01(lifted);
+  return clamp01(Math.pow(clamped, 1.38) * 1.06);
+}
+
+function gradePixel(
+  r0: number,
+  g0: number,
+  b0: number,
+  look: PreviewLookId,
+  fromLog: boolean
+): [number, number, number] {
+  let r = r0;
+  let g = g0;
+  let b = b0;
+
+  if (fromLog) {
+    r = decodeSLog3Approx(r);
+    g = decodeSLog3Approx(g);
+    b = decodeSLog3Approx(b);
+  }
+
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+  switch (look) {
+    case "slog3-teal-amber": {
+      r = applySCurve(r, 0.55);
+      g = applySCurve(g, 0.5);
+      b = applySCurve(b, 0.55);
+      const shadow = 1 - clamp01(luma * 1.6);
+      const hi = clamp01((luma - 0.35) * 1.45);
+      r = clamp01(r - shadow * 0.1 + hi * 0.15);
+      g = clamp01(g + shadow * 0.05 + hi * 0.04);
+      b = clamp01(b + shadow * 0.13 - hi * 0.12);
+      break;
+    }
+    case "kodak-warm-709": {
+      r = applySCurve(r, 0.42);
+      g = applySCurve(g, 0.38);
+      b = applySCurve(b, 0.34);
+      const hi = clamp01((luma - 0.25) * 1.3);
+      r = clamp01(r * 1.08 + hi * 0.07);
+      g = clamp01(g * 1.02 + hi * 0.03);
+      b = clamp01(b * 0.88 + 0.02);
+      break;
+    }
+    case "slog3-fuji-chrome": {
+      r = applySCurve(r, 0.48);
+      g = applySCurve(g, 0.52);
+      b = applySCurve(b, 0.46);
+      const sat = 1.18;
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      r = clamp01(l + (r - l) * sat * 0.96);
+      g = clamp01(l + (g - l) * sat * 1.06 + 0.02);
+      b = clamp01(l + (b - l) * sat * 1.02 + 0.01);
+      break;
+    }
+    case "xmp-editorial-matte": {
+      // Lifted matte black floor, soft warm highlights, muted foliage.
+      r = clamp01(0.065 + applySCurve(r, 0.25) * 0.88 + 0.03);
+      g = clamp01(0.06 + applySCurve(g, 0.22) * 0.86);
+      b = clamp01(0.075 + applySCurve(b, 0.2) * 0.83);
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      r = clamp01(l + (r - l) * 0.84);
+      g = clamp01(l + (g - l) * 0.78);
+      b = clamp01(l + (b - l) * 0.86);
+      break;
+    }
+    case "xmp-bluehour-cinema": {
+      r = applySCurve(r, 0.45);
+      g = applySCurve(g, 0.45);
+      b = applySCurve(b, 0.52);
+      const shadow = 1 - clamp01(luma * 1.5);
+      const hi = clamp01((luma - 0.55) * 1.8);
+      r = clamp01(r - shadow * 0.07 + hi * 0.14);
+      g = clamp01(g - shadow * 0.01 + hi * 0.05);
+      b = clamp01(b + shadow * 0.15 - hi * 0.06);
+      break;
+    }
+  }
+  return [r, g, b];
+}
+
+export async function renderPreviewGradedPhoto(
+  sampleUrl: string,
+  assetId: number,
+  intensity: number,
+  sampleSpace: LutSpace
+): Promise<string> {
+  const clamped = clamp01(intensity);
+  if (clamped <= 0.01) return sampleUrl;
+
+  const look = LOOK_BY_ASSET_ID[assetId] ?? "slog3-teal-amber";
+  const bucket = Math.round(clamped * 20);
+  const cacheKey = `${sampleUrl}|${look}|${sampleSpace}|${bucket}`;
+  const cached = gradedCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (
+    typeof document === "undefined" ||
+    (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent))
+  ) {
+    return sampleUrl;
+  }
+  let canvas: HTMLCanvasElement;
+  let ctx: CanvasRenderingContext2D | null;
+  try {
+    canvas = document.createElement("canvas");
+    ctx = canvas.getContext("2d");
+  } catch {
+    return sampleUrl;
+  }
+  if (!ctx) return sampleUrl;
+
+  const img = await loadBrowserImage(sampleUrl);
+  if (!img || img.naturalWidth === 0) return sampleUrl;
+
+  const w = Math.min(720, img.naturalWidth);
+  const h = Math.round((w / img.naturalWidth) * img.naturalHeight);
+  canvas.width = w;
+  canvas.height = h;
+  ctx.drawImage(img, 0, 0, w, h);
+
+  let imageData: ImageData;
+  try {
+    imageData = ctx.getImageData(0, 0, w, h);
+  } catch {
+    return sampleUrl;
+  }
+
+  const data = imageData.data;
+  const fromLog =
+    sampleSpace === "log" &&
+    (look === "slog3-teal-amber" || look === "slog3-fuji-chrome");
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r0 = data[i] / 255;
+    const g0 = data[i + 1] / 255;
+    const b0 = data[i + 2] / 255;
+    const [rg, gg, bg] = gradePixel(r0, g0, b0, look, fromLog);
+    data[i] = Math.round((r0 + (rg - r0) * clamped) * 255);
+    data[i + 1] = Math.round((g0 + (gg - g0) * clamped) * 255);
+    data[i + 2] = Math.round((b0 + (bg - b0) * clamped) * 255);
+  }
+  ctx.putImageData(imageData, 0, 0);
+
+  const outUrl = canvas.toDataURL("image/jpeg", 0.88);
+  gradedCache.set(cacheKey, outUrl);
+  return outUrl;
+}
 
 export interface PreviewMediaMap {
   thumbs: Record<string, string>;
@@ -430,34 +346,62 @@ export interface PreviewMediaMap {
 export const PREVIEW_MEDIA: PreviewMediaMap = {
   thumbs: {
     "a100000000000000000000000000000000000000000000000000000000000001":
-      makeAnamorphicHarborRawSvg(),
+      "/samples/sample_dusk_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000002":
-      makeDekSlateVectorSvg(),
+      "/logo-dark.svg",
     "a100000000000000000000000000000000000000000000000000000000000003":
-      makeStudioCameraCutoutSvg(),
+      "/samples/sample_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000004":
-      makeBroadcastLowerThirdPsdSvg(),
+      "/samples/sample_dusk_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000005":
-      makeAerialBridgeSvg(),
+      "/samples/sample_dusk_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000006":
-      makeFilmBurnOverlaySvg(),
+      "/samples/sample_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000007":
-      PREVIEW_LUT_AFTER_MAP[7],
+      "/samples/sample_log.jpg",
     "a100000000000000000000000000000000000000000000000000000000000008":
-      PREVIEW_LUT_AFTER_MAP[8],
+      "/samples/sample_rec709.jpg",
+    "a100000000000000000000000000000000000000000000000000000000000009":
+      "/samples/sample_log.jpg",
+    "a100000000000000000000000000000000000000000000000000000000000010":
+      "/samples/sample_rec709.jpg",
+    "a100000000000000000000000000000000000000000000000000000000000011":
+      "/samples/sample_dusk_rec709.jpg",
+    "a100000000000000000000000000000000000000000000000000000000000019":
+      "/samples/sample_rec709.jpg",
   },
   sprites: {
     "a100000000000000000000000000000000000000000000000000000000000005":
-      makeBridgeSpriteSvg(),
+      "/samples/sample_dusk_rec709.jpg",
     "a100000000000000000000000000000000000000000000000000000000000006":
-      makeFilmBurnSpriteSvg(),
+      "/samples/sample_rec709.jpg",
   },
   files: {
-    9: createToneWavDataUrl(440),
-    10: createToneWavDataUrl(330),
-    11: createToneWavDataUrl(528),
+    12: createToneWavDataUrl(440, 2.1),
+    13: createToneWavDataUrl(440, 2.1),
+    14: createToneWavDataUrl(180, 3.4),
+    15: createToneWavDataUrl(330, 4.0),
   },
 };
+
+const STRUCTURED_SUBDIRS = [
+  "01. Audio/SFX",
+  "01. Audio/BGM",
+  "01. Audio/Ambience",
+  "02. Video/B-Roll",
+  "02. Video/Overlay & Transisi",
+  "02. Video/Motion Graphics",
+  "03. LUT & Preset/LUT Log",
+  "03. LUT & Preset/LUT Rec709",
+  "03. LUT & Preset/Preset Lightroom",
+  "04. Font/Display",
+  "04. Font/Sans & Serif",
+  "04. Font/Mono & Script",
+  "05. Gambar & Desain/Foto & PNG",
+  "05. Gambar & Desain/SVG & Ikon",
+  "05. Gambar & Desain/RAW & PSD",
+  "05. Gambar & Desain/Tekstur & Mockup",
+];
 
 interface PreviewStore {
   folders: WatchedFolder[];
@@ -469,6 +413,8 @@ interface PreviewStore {
   collectionAssetLinks: Map<number, Set<number>>;
   settings: AppSettings;
   cacheStats: CacheStats;
+  undoBatches: UndoBatchSummary[];
+  customSampleUrls: Partial<Record<LutSpace, string>>;
   nextTagId: number;
   nextCollectionId: number;
   nextFolderId: number;
@@ -476,9 +422,12 @@ interface PreviewStore {
 
 function createInitialPreviewStore(): PreviewStore {
   const now = 1765420000000;
-  const isEmptyPreview =
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("preview") === "empty";
+  const params =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search)
+      : new URLSearchParams();
+  const isEmptyPreview = params.get("preview") === "empty";
+  const initialLang = params.get("lang") === "en" ? "en" : "id";
 
   if (isEmptyPreview) {
     return {
@@ -491,12 +440,19 @@ function createInitialPreviewStore(): PreviewStore {
       collectionAssetLinks: new Map(),
       settings: {
         theme: "dark",
+        language: initialLang,
         ffmpeg_path: null,
         lut_sample_path: null,
+        lut_sample_preset: "daylight",
+        lut_sample_rec709_path: null,
+        lut_sample_log_path: null,
         hover_audio: true,
         cache_limit_mb: 2048,
+        onboarding_dismissed: false,
       },
       cacheStats: { thumb_count: 0, sprite_count: 0, total_bytes: 0 },
+      undoBatches: [],
+      customSampleUrls: {},
       nextTagId: 1,
       nextCollectionId: 1,
       nextFolderId: 1,
@@ -506,26 +462,18 @@ function createInitialPreviewStore(): PreviewStore {
   const folders: WatchedFolder[] = [
     {
       id: 1,
-      path: "D:\\Aset Kreatif\\SFX & Audio",
-      label: "SFX & Audio",
+      path: "D:\\Aset Kreatif\\AssetDeck Library",
+      label: "AssetDeck Library",
       enabled: true,
-      last_scan_at: now - 300_000,
+      last_scan_at: now - 180_000,
       created_at: now - 86_400_000,
     },
     {
       id: 2,
-      path: "D:\\Aset Kreatif\\B-Roll & LUT",
-      label: "B-Roll & LUT",
+      path: "D:\\Aset Kreatif\\Arsip Klien 2026",
+      label: "Arsip Klien 2026",
       enabled: true,
-      last_scan_at: now - 240_000,
-      created_at: now - 80_000_000,
-    },
-    {
-      id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain",
-      label: "Foto RAW & Desain",
-      enabled: true,
-      last_scan_at: now - 180_000,
+      last_scan_at: now - 300_000,
       created_at: now - 72_000_000,
     },
   ];
@@ -533,9 +481,10 @@ function createInitialPreviewStore(): PreviewStore {
   const assets: Asset[] = [
     {
       id: 1,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\DSC04812_Senja_Pelabuhan.ARW",
-      rel_path: "SonyA7\\DSC04812_Senja_Pelabuhan.ARW",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\05. Gambar & Desain\\RAW & PSD\\SonyA7\\DSC04812_Senja_Pelabuhan.ARW",
+      rel_path:
+        "05. Gambar & Desain/RAW & PSD/SonyA7/DSC04812_Senja_Pelabuhan.ARW",
       filename: "DSC04812_Senja_Pelabuhan.ARW",
       ext: "arw",
       kind: "raw",
@@ -549,13 +498,19 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "SonyA7",
+      audio_bpm: null,
+      content_hash: "blake3_arw_001",
+      has_alpha: false,
       dominant_hex: "#2B4162",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000001",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000001",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 5,
       is_favorite: true,
-      notes: "Foto liputan pelabuhan Sony A7 IV ISO 200 f/2.8",
+      notes: "Foto liputan jembatan biru Sony A7 IV ISO 200 f/2.8",
       is_missing: false,
       index_status: "ready",
       error_msg: null,
@@ -564,9 +519,9 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 2,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\Mark_Dek_Slate.svg",
-      rel_path: "Vektor\\Mark_Dek_Slate.svg",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\05. Gambar & Desain\\SVG & Ikon\\Brand\\Mark_Dek_Slate.svg",
+      rel_path: "05. Gambar & Desain/SVG & Ikon/Brand/Mark_Dek_Slate.svg",
       filename: "Mark_Dek_Slate.svg",
       ext: "svg",
       kind: "vector",
@@ -580,8 +535,14 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "Brand",
+      audio_bpm: null,
+      content_hash: "blake3_svg_002",
+      has_alpha: true,
       dominant_hex: "#405881",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000002",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000002",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 4,
@@ -595,29 +556,36 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 3,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\Kamera_Studio_Cutout.png",
-      rel_path: "Studio\\Kamera_Studio_Cutout.png",
-      filename: "Kamera_Studio_Cutout.png",
-      ext: "png",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\05. Gambar & Desain\\Foto & PNG\\Liputan\\Videographer_Dermaga_Daylight.JPG",
+      rel_path:
+        "05. Gambar & Desain/Foto & PNG/Liputan/Videographer_Dermaga_Daylight.JPG",
+      filename: "Videographer_Dermaga_Daylight.JPG",
+      ext: "jpg",
       kind: "image",
       size_bytes: 8_240_500,
       mtime_ms: now - 7_200_000,
-      width: 2400,
-      height: 3000,
+      width: 4000,
+      height: 2500,
       duration_ms: null,
       sample_rate: null,
       channels: null,
       font_family: null,
       font_style: null,
       lut_size: null,
-      dominant_hex: "#3A4252",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000003",
+      lut_space: null,
+      pack_name: "Liputan",
+      audio_bpm: null,
+      content_hash: "blake3_dup_photo_8240500",
+      has_alpha: false,
+      dominant_hex: "#586E59",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000003",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 4,
       is_favorite: false,
-      notes: "Objek kamera transparan siap tempel untuk poster",
+      notes: "Foto siang luar ruang untuk sampel kalibrasi warna",
       is_missing: false,
       index_status: "ready",
       error_msg: null,
@@ -626,9 +594,10 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 4,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\Template_LowerThird_Berita.psd",
-      rel_path: "PSD\\Template_LowerThird_Berita.psd",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\05. Gambar & Desain\\RAW & PSD\\Broadcast\\Template_LowerThird_Berita.psd",
+      rel_path:
+        "05. Gambar & Desain/RAW & PSD/Broadcast/Template_LowerThird_Berita.psd",
       filename: "Template_LowerThird_Berita.psd",
       ext: "psd",
       kind: "psd",
@@ -642,8 +611,14 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "Broadcast",
+      audio_bpm: null,
+      content_hash: "blake3_psd_004",
+      has_alpha: true,
       dominant_hex: "#1E2738",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000004",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000004",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 3,
@@ -657,9 +632,9 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 5,
-      folder_id: 2,
-      path: "D:\\Aset Kreatif\\B-Roll & LUT\\Broll_Drone_Jembatan_4K.mp4",
-      rel_path: "Drone\\Broll_Drone_Jembatan_4K.mp4",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\02. Video\\B-Roll\\Drone\\Broll_Drone_Jembatan_4K.mp4",
+      rel_path: "02. Video/B-Roll/Drone/Broll_Drone_Jembatan_4K.mp4",
       filename: "Broll_Drone_Jembatan_4K.mp4",
       ext: "mp4",
       kind: "video",
@@ -673,8 +648,14 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "Drone",
+      audio_bpm: null,
+      content_hash: "blake3_vid_005",
+      has_alpha: false,
       dominant_hex: "#1E354D",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000005",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000005",
       sprite_frames: 10,
       waveform_peaks: null,
       rating: 5,
@@ -688,9 +669,10 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 6,
-      folder_id: 2,
-      path: "D:\\Aset Kreatif\\B-Roll & LUT\\Overlay_FilmBurn_Transisi.mov",
-      rel_path: "Overlay\\Overlay_FilmBurn_Transisi.mov",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\02. Video\\Overlay & Transisi\\FilmPack\\Overlay_FilmBurn_Transisi.mov",
+      rel_path:
+        "02. Video/Overlay & Transisi/FilmPack/Overlay_FilmBurn_Transisi.mov",
       filename: "Overlay_FilmBurn_Transisi.mov",
       ext: "mov",
       kind: "video",
@@ -704,13 +686,19 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "FilmPack",
+      audio_bpm: null,
+      content_hash: "blake3_vid_006",
+      has_alpha: true,
       dominant_hex: "#C2410C",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000006",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000006",
       sprite_frames: 10,
       waveform_peaks: null,
       rating: 4,
       is_favorite: false,
-      notes: "Pakai mode Screen untuk transisi potongan adegan",
+      notes: "ProRes 4444 dengan kanal alpha untuk transisi adegan",
       is_missing: false,
       index_status: "ready",
       error_msg: null,
@@ -719,9 +707,10 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 7,
-      folder_id: 2,
-      path: "D:\\Aset Kreatif\\B-Roll & LUT\\SLog3_Teal_Amber_Konser.cube",
-      rel_path: "LUT\\SLog3_Teal_Amber_Konser.cube",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\03. LUT & Preset\\LUT Log\\CinemaPack\\SLog3_Teal_Amber_Konser.cube",
+      rel_path:
+        "03. LUT & Preset/LUT Log/CinemaPack/SLog3_Teal_Amber_Konser.cube",
       filename: "SLog3_Teal_Amber_Konser.cube",
       ext: "cube",
       kind: "lut",
@@ -735,8 +724,14 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: 33,
-      dominant_hex: "#1F6A73",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000007",
+      lut_space: "log",
+      pack_name: "CinemaPack",
+      audio_bpm: null,
+      content_hash: "blake3_lut_007",
+      has_alpha: false,
+      dominant_hex: "#0F766E",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000007",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 5,
@@ -750,9 +745,10 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 8,
-      folder_id: 2,
-      path: "D:\\Aset Kreatif\\B-Roll & LUT\\Kodak_Warm_Documenter.cube",
-      rel_path: "LUT\\Kodak_Warm_Documenter.cube",
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\03. LUT & Preset\\LUT Rec709\\CinemaPack\\Kodak_Warm_Documenter.cube",
+      rel_path:
+        "03. LUT & Preset/LUT Rec709/CinemaPack/Kodak_Warm_Documenter.cube",
       filename: "Kodak_Warm_Documenter.cube",
       ext: "cube",
       kind: "lut",
@@ -766,13 +762,19 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: 17,
+      lut_space: "rec709",
+      pack_name: "CinemaPack",
+      audio_bpm: null,
+      content_hash: "blake3_lut_008",
+      has_alpha: false,
       dominant_hex: "#7A5B43",
-      thumb_key: "a100000000000000000000000000000000000000000000000000000000000008",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000008",
       sprite_frames: 0,
       waveform_peaks: null,
       rating: 4,
       is_favorite: false,
-      notes: "Nada kulit hangat untuk wawancara dalam ruang",
+      notes: "Nada kulit hangat untuk rekaman Rec.709 wawancara",
       is_missing: false,
       index_status: "ready",
       error_msg: null,
@@ -782,8 +784,122 @@ function createInitialPreviewStore(): PreviewStore {
     {
       id: 9,
       folder_id: 1,
-      path: "D:\\Aset Kreatif\\SFX & Audio\\Whoosh_Cepat_Transisi.wav",
-      rel_path: "Transisi\\Whoosh_Cepat_Transisi.wav",
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\03. LUT & Preset\\LUT Log\\CinemaPack\\Fuji_Clean_Daylight_SLog3.cube",
+      rel_path:
+        "03. LUT & Preset/LUT Log/CinemaPack/Fuji_Clean_Daylight_SLog3.cube",
+      filename: "Fuji_Clean_Daylight_SLog3.cube",
+      ext: "cube",
+      kind: "lut",
+      size_bytes: 948_600,
+      mtime_ms: now - 4_500_000,
+      width: null,
+      height: null,
+      duration_ms: null,
+      sample_rate: null,
+      channels: null,
+      font_family: null,
+      font_style: null,
+      lut_size: 33,
+      lut_space: "log",
+      pack_name: "CinemaPack",
+      audio_bpm: null,
+      content_hash: "blake3_lut_009",
+      has_alpha: false,
+      dominant_hex: "#4C7055",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000009",
+      sprite_frames: 0,
+      waveform_peaks: null,
+      rating: 4,
+      is_favorite: true,
+      notes: "Konversi S-Log3 ke warna hijau bersih luar ruang",
+      is_missing: false,
+      index_status: "ready",
+      error_msg: null,
+      created_at: now - 4_500_000,
+      updated_at: now - 1_400_000,
+    },
+    {
+      id: 10,
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\03. LUT & Preset\\Preset Lightroom\\EditorialPack\\Editorial_Matte_Film.xmp",
+      rel_path:
+        "03. LUT & Preset/Preset Lightroom/EditorialPack/Editorial_Matte_Film.xmp",
+      filename: "Editorial_Matte_Film.xmp",
+      ext: "xmp",
+      kind: "preset",
+      size_bytes: 18_420,
+      mtime_ms: now - 3_200_000,
+      width: null,
+      height: null,
+      duration_ms: null,
+      sample_rate: null,
+      channels: null,
+      font_family: null,
+      font_style: null,
+      lut_size: null,
+      lut_space: "rec709",
+      pack_name: "EditorialPack",
+      audio_bpm: null,
+      content_hash: "blake3_xmp_010",
+      has_alpha: false,
+      dominant_hex: "#9A7D60",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000010",
+      sprite_frames: 0,
+      waveform_peaks: null,
+      rating: 5,
+      is_favorite: true,
+      notes: "Preset Lightroom matte dengan bayangan lembut untuk potret",
+      is_missing: false,
+      index_status: "ready",
+      error_msg: null,
+      created_at: now - 3_200_000,
+      updated_at: now - 900_000,
+    },
+    {
+      id: 11,
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\03. LUT & Preset\\Preset Lightroom\\EditorialPack\\BlueHour_Cinema_Bridge.xmp",
+      rel_path:
+        "03. LUT & Preset/Preset Lightroom/EditorialPack/BlueHour_Cinema_Bridge.xmp",
+      filename: "BlueHour_Cinema_Bridge.xmp",
+      ext: "xmp",
+      kind: "preset",
+      size_bytes: 21_100,
+      mtime_ms: now - 5_000_000,
+      width: null,
+      height: null,
+      duration_ms: null,
+      sample_rate: null,
+      channels: null,
+      font_family: null,
+      font_style: null,
+      lut_size: null,
+      lut_space: "rec709",
+      pack_name: "EditorialPack",
+      audio_bpm: null,
+      content_hash: "blake3_xmp_011",
+      has_alpha: false,
+      dominant_hex: "#2E4D73",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000011",
+      sprite_frames: 0,
+      waveform_peaks: null,
+      rating: 4,
+      is_favorite: false,
+      notes: "Preset Camera Raw untuk jam biru dan lampu kota",
+      is_missing: false,
+      index_status: "ready",
+      error_msg: null,
+      created_at: now - 5_000_000,
+      updated_at: now - 2_200_000,
+    },
+    {
+      id: 12,
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\01. Audio\\SFX\\WhooshPack\\Whoosh_Cepat_Transisi.wav",
+      rel_path: "01. Audio/SFX/WhooshPack/Whoosh_Cepat_Transisi.wav",
       filename: "Whoosh_Cepat_Transisi.wav",
       ext: "wav",
       kind: "audio",
@@ -797,6 +913,11 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "WhooshPack",
+      audio_bpm: null,
+      content_hash: "blake3_dup_whoosh_1420000",
+      has_alpha: false,
       dominant_hex: null,
       thumb_key: null,
       sprite_frames: 0,
@@ -811,10 +932,46 @@ function createInitialPreviewStore(): PreviewStore {
       updated_at: now - 600_000,
     },
     {
-      id: 10,
+      id: 13,
+      folder_id: 2,
+      path: "D:\\Aset Kreatif\\Arsip Klien 2026\\01. Audio\\SFX\\Cadangan\\Whoosh_Cepat_Transisi_Copy.wav",
+      rel_path: "01. Audio/SFX/Cadangan/Whoosh_Cepat_Transisi_Copy.wav",
+      filename: "Whoosh_Cepat_Transisi_Copy.wav",
+      ext: "wav",
+      kind: "audio",
+      size_bytes: 1_420_000,
+      mtime_ms: now - 1_900_000,
+      width: null,
+      height: null,
+      duration_ms: 2_100,
+      sample_rate: 48_000,
+      channels: 2,
+      font_family: null,
+      font_style: null,
+      lut_size: null,
+      lut_space: null,
+      pack_name: "Cadangan",
+      audio_bpm: null,
+      content_hash: "blake3_dup_whoosh_1420000",
+      has_alpha: false,
+      dominant_hex: null,
+      thumb_key: null,
+      sprite_frames: 0,
+      waveform_peaks: makeWaveform(1, "whoosh"),
+      rating: 0,
+      is_favorite: false,
+      notes: "",
+      is_missing: false,
+      index_status: "ready",
+      error_msg: null,
+      created_at: now - 1_900_000,
+      updated_at: now - 1_900_000,
+    },
+    {
+      id: 14,
       folder_id: 1,
-      path: "D:\\Aset Kreatif\\SFX & Audio\\Sub_Boom_Impact.wav",
-      rel_path: "Impact\\Sub_Boom_Impact.wav",
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\01. Audio\\SFX\\ImpactPack\\Sub_Boom_Impact.wav",
+      rel_path: "01. Audio/SFX/ImpactPack/Sub_Boom_Impact.wav",
       filename: "Sub_Boom_Impact.wav",
       ext: "wav",
       kind: "audio",
@@ -828,6 +985,11 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "ImpactPack",
+      audio_bpm: null,
+      content_hash: "blake3_sfx_014",
+      has_alpha: false,
       dominant_hex: null,
       thumb_key: null,
       sprite_frames: 0,
@@ -842,11 +1004,11 @@ function createInitialPreviewStore(): PreviewStore {
       updated_at: now - 2_400_000,
     },
     {
-      id: 11,
+      id: 15,
       folder_id: 1,
-      path: "D:\\Aset Kreatif\\SFX & Audio\\Ambient_Ruang_Liputan.mp3",
-      rel_path: "BGM\\Ambient_Ruang_Liputan.mp3",
-      filename: "Ambient_Ruang_Liputan.mp3",
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\01. Audio\\BGM\\StudioBGM\\House_Groove_Liputan.mp3",
+      rel_path: "01. Audio/BGM/StudioBGM/House_Groove_Liputan.mp3",
+      filename: "House_Groove_Liputan.mp3",
       ext: "mp3",
       kind: "audio",
       size_bytes: 4_890_000,
@@ -859,13 +1021,18 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "StudioBGM",
+      audio_bpm: 122,
+      content_hash: "blake3_bgm_015",
+      has_alpha: false,
       dominant_hex: null,
       thumb_key: null,
       sprite_frames: 0,
       waveform_peaks: makeWaveform(3, "pad"),
-      rating: 3,
+      rating: 4,
       is_favorite: false,
-      notes: "",
+      notes: "Musik latar tempo 122 BPM untuk video produk",
       is_missing: false,
       index_status: "ready",
       error_msg: null,
@@ -873,10 +1040,10 @@ function createInitialPreviewStore(): PreviewStore {
       updated_at: now - 7_000_000,
     },
     {
-      id: 12,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\Geist-Variable.ttf",
-      rel_path: "Font\\Geist-Variable.ttf",
+      id: 16,
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\04. Font\\Sans & Serif\\Geist\\Geist-Variable.ttf",
+      rel_path: "04. Font/Sans & Serif/Geist/Geist-Variable.ttf",
       filename: "Geist-Variable.ttf",
       ext: "ttf",
       kind: "font",
@@ -890,6 +1057,11 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: "Geist",
       font_style: "Variable Regular",
       lut_size: null,
+      lut_space: null,
+      pack_name: "Geist",
+      audio_bpm: null,
+      content_hash: "blake3_font_016",
+      has_alpha: false,
       dominant_hex: null,
       thumb_key: null,
       sprite_frames: 0,
@@ -904,10 +1076,10 @@ function createInitialPreviewStore(): PreviewStore {
       updated_at: now - 800_000,
     },
     {
-      id: 13,
-      folder_id: 3,
-      path: "D:\\Aset Kreatif\\Foto RAW & Desain\\GeistMono-Variable.ttf",
-      rel_path: "Font\\GeistMono-Variable.ttf",
+      id: 17,
+      folder_id: 1,
+      path: "D:\\Aset Kreatif\\AssetDeck Library\\04. Font\\Mono & Script\\Geist\\GeistMono-Variable.ttf",
+      rel_path: "04. Font/Mono & Script/Geist/GeistMono-Variable.ttf",
       filename: "GeistMono-Variable.ttf",
       ext: "ttf",
       kind: "font",
@@ -921,6 +1093,11 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: "Geist Mono",
       font_style: "Variable Mono",
       lut_size: null,
+      lut_space: null,
+      pack_name: "Geist",
+      audio_bpm: null,
+      content_hash: "blake3_font_017",
+      has_alpha: false,
       dominant_hex: null,
       thumb_key: null,
       sprite_frames: 0,
@@ -935,10 +1112,85 @@ function createInitialPreviewStore(): PreviewStore {
       updated_at: now - 3_400_000,
     },
     {
-      id: 14,
+      id: 18,
+      folder_id: 2,
+      path: "D:\\Aset Kreatif\\Arsip Klien 2026\\02. Video\\B-Roll\\Drone\\Clip_Header_Rusak.mov",
+      rel_path: "02. Video/B-Roll/Drone/Clip_Header_Rusak.mov",
+      filename: "Clip_Header_Rusak.mov",
+      ext: "mov",
+      kind: "video",
+      size_bytes: 12_400_000,
+      mtime_ms: now - 16_000_000,
+      width: null,
+      height: null,
+      duration_ms: null,
+      sample_rate: null,
+      channels: null,
+      font_family: null,
+      font_style: null,
+      lut_size: null,
+      lut_space: null,
+      pack_name: "Drone",
+      audio_bpm: null,
+      content_hash: "blake3_err_018",
+      has_alpha: false,
+      dominant_hex: null,
+      thumb_key: null,
+      sprite_frames: 0,
+      waveform_peaks: null,
+      rating: 0,
+      is_favorite: false,
+      notes: "",
+      is_missing: false,
+      index_status: "error",
+      error_msg:
+        "FFprobe gagal membaca header kontainer MOV (moov atom tidak ditemukan)",
+      created_at: now - 16_000_000,
+      updated_at: now - 16_000_000,
+    },
+    {
+      id: 19,
+      folder_id: 2,
+      path: "D:\\Aset Kreatif\\Arsip Klien 2026\\05. Gambar & Desain\\Foto & PNG\\Cadangan\\Videographer_Dermaga_Backup.JPG",
+      rel_path:
+        "05. Gambar & Desain/Foto & PNG/Cadangan/Videographer_Dermaga_Backup.JPG",
+      filename: "Videographer_Dermaga_Backup.JPG",
+      ext: "jpg",
+      kind: "image",
+      size_bytes: 8_240_500,
+      mtime_ms: now - 7_500_000,
+      width: 4000,
+      height: 2500,
+      duration_ms: null,
+      sample_rate: null,
+      channels: null,
+      font_family: null,
+      font_style: null,
+      lut_size: null,
+      lut_space: null,
+      pack_name: "Cadangan",
+      audio_bpm: null,
+      content_hash: "blake3_dup_photo_8240500",
+      has_alpha: false,
+      dominant_hex: "#586E59",
+      thumb_key:
+        "a100000000000000000000000000000000000000000000000000000000000019",
+      sprite_frames: 0,
+      waveform_peaks: null,
+      rating: 0,
+      is_favorite: false,
+      notes: "",
+      is_missing: false,
+      index_status: "ready",
+      error_msg: null,
+      created_at: now - 7_500_000,
+      updated_at: now - 7_500_000,
+    },
+    {
+      id: 20,
       folder_id: 2,
       path: "E:\\Arsip Eksternal\\Clip_Cadangan_KameraB.mp4",
-      rel_path: "Arsip\\Clip_Cadangan_KameraB.mp4",
+      rel_path: "02. Video/B-Roll/Arsip/Clip_Cadangan_KameraB.mp4",
       filename: "Clip_Cadangan_KameraB.mp4",
       ext: "mp4",
       kind: "video",
@@ -952,6 +1204,11 @@ function createInitialPreviewStore(): PreviewStore {
       font_family: null,
       font_style: null,
       lut_size: null,
+      lut_space: null,
+      pack_name: "Arsip",
+      audio_bpm: null,
+      content_hash: null,
+      has_alpha: false,
       dominant_hex: "#405881",
       thumb_key: null,
       sprite_frames: 0,
@@ -968,37 +1225,72 @@ function createInitialPreviewStore(): PreviewStore {
   ];
 
   const colorsByAsset = new Map<number, AssetColor[]>([
-    [1, colorsFromHexes(["#2B4162", "#131C2E", "#C4824C", "#F2B872", "#8CA4C4"])],
-    [2, colorsFromHexes(["#405881", "#8BA8D6", "#0F766E", "#2DD4BF", "#181C27"])],
-    [3, colorsFromHexes(["#3A4252", "#1C212C", "#8BA8D6", "#C97B52", "#2DD4BF"])],
-    [4, colorsFromHexes(["#1E2738", "#141923", "#2DD4BF", "#405881", "#94A3B8"])],
-    [5, colorsFromHexes(["#1E354D", "#111D2C", "#F0A960", "#5B7EA1", "#232C3B"])],
-    [6, colorsFromHexes(["#C2410C", "#F59E0B", "#121016", "#4C1D24", "#EA580C"])],
-    [7, colorsFromHexes(["#1F6A73", "#122733", "#E69C57", "#2AA89C", "#D49876"])],
-    [8, colorsFromHexes(["#7A5B43", "#2B211A", "#E3BA86", "#D9873D", "#636B45"])],
+    [
+      1,
+      colorsFromHexes(["#2B4162", "#131C2E", "#C4824C", "#F2B872", "#8CA4C4"]),
+    ],
+    [
+      2,
+      colorsFromHexes(["#405881", "#8BA8D6", "#0F766E", "#2DD4BF", "#181C27"]),
+    ],
+    [
+      3,
+      colorsFromHexes(["#586E59", "#C5B49A", "#4A5A6A", "#8B7D6B", "#D8DFE6"]),
+    ],
+    [
+      4,
+      colorsFromHexes(["#1E2738", "#141923", "#2DD4BF", "#405881", "#94A3B8"]),
+    ],
+    [
+      5,
+      colorsFromHexes(["#1E354D", "#111D2C", "#F0A960", "#5B7EA1", "#232C3B"]),
+    ],
+    [
+      6,
+      colorsFromHexes(["#C2410C", "#F59E0B", "#121016", "#4C1D24", "#EA580C"]),
+    ],
+    [
+      7,
+      colorsFromHexes(["#0F766E", "#122733", "#E69C57", "#2AA89C", "#D49876"]),
+    ],
+    [
+      8,
+      colorsFromHexes(["#7A5B43", "#2B211A", "#E3BA86", "#D9873D", "#636B45"]),
+    ],
+    [
+      9,
+      colorsFromHexes(["#4C7055", "#273A2D", "#D6DFD8", "#9AAEA0", "#6B8E73"]),
+    ],
+    [
+      10,
+      colorsFromHexes(["#9A7D60", "#3D352E", "#C8B6A2", "#6A5D52", "#E2D7CA"]),
+    ],
+    [
+      11,
+      colorsFromHexes(["#2E4D73", "#1A2B42", "#E0A464", "#5C7BA0", "#22344D"]),
+    ],
   ]);
 
   const tags: Tag[] = [
     { id: 1, name: "sfx", color_hex: "#8BA8D6" },
-    { id: 2, name: "transisi", color_hex: "#2DD4BF" },
-    { id: 3, name: "sony-arw", color_hex: "#E09F5A" },
-    { id: 4, name: "4k", color_hex: "#8BA8D6" },
-    { id: 5, name: "konser", color_hex: "#2DD4BF" },
-    { id: 6, name: "tipografi", color_hex: "#94A3B8" },
+    { id: 2, name: "bgm", color_hex: "#2DD4BF" },
+    { id: 3, name: "lut-log", color_hex: "#E09F5A" },
+    { id: 4, name: "lut-rec709", color_hex: "#2DD4BF" },
+    { id: 5, name: "preset-xmp", color_hex: "#8BA8D6" },
+    { id: 6, name: "4k", color_hex: "#94A3B8" },
   ];
 
   const assetTagLinks = new Map<number, Set<number>>([
-    [1, new Set([3])],
-    [2, new Set([6])],
-    [3, new Set([3])],
-    [5, new Set([4])],
-    [6, new Set([2])],
-    [7, new Set([5])],
-    [8, new Set([5])],
-    [9, new Set([1, 2])],
-    [10, new Set([1])],
-    [12, new Set([6])],
-    [13, new Set([6])],
+    [1, new Set([6])],
+    [5, new Set([6])],
+    [7, new Set([3])],
+    [8, new Set([4])],
+    [9, new Set([3])],
+    [10, new Set([5])],
+    [11, new Set([5])],
+    [12, new Set([1])],
+    [14, new Set([1])],
+    [15, new Set([2])],
   ]);
 
   const collections: Collection[] = [
@@ -1012,7 +1304,7 @@ function createInitialPreviewStore(): PreviewStore {
     },
     {
       id: 2,
-      name: "Audio Transisi",
+      name: "Audio SFX",
       is_smart: true,
       query_json: JSON.stringify({ kinds: ["audio"], tag_ids: [1] }),
       sort_order: 1,
@@ -1021,7 +1313,7 @@ function createInitialPreviewStore(): PreviewStore {
   ];
 
   const collectionAssetLinks = new Map<number, Set<number>>([
-    [1, new Set([1, 5, 7, 9, 12])],
+    [1, new Set([1, 5, 7, 10, 12, 16])],
   ]);
 
   return {
@@ -1034,19 +1326,36 @@ function createInitialPreviewStore(): PreviewStore {
     collectionAssetLinks,
     settings: {
       theme: "dark",
+      language: initialLang,
       ffmpeg_path: "C:\\ffmpeg\\bin\\ffmpeg.exe",
       lut_sample_path: null,
+      lut_sample_preset: "daylight",
+      lut_sample_rec709_path: null,
+      lut_sample_log_path: null,
       hover_audio: true,
       cache_limit_mb: 2048,
+      onboarding_dismissed: true,
     },
     cacheStats: {
-      thumb_count: 8,
+      thumb_count: 12,
       sprite_count: 2,
-      total_bytes: 14_820_400,
+      total_bytes: 18_420_800,
     },
+    undoBatches: [
+      {
+        batch_id: "batch_1765412000",
+        created_at: now - 7_200_000,
+        mode: "copy",
+        source_dir: "D:\\Unduhan Mentah\\Pack_Cinema_2026",
+        target_root: "D:\\Aset Kreatif\\AssetDeck Library",
+        item_count: 14,
+        reverted: false,
+      },
+    ],
+    customSampleUrls: {},
     nextTagId: 7,
     nextCollectionId: 3,
-    nextFolderId: 4,
+    nextFolderId: 3,
   };
 }
 
@@ -1056,10 +1365,26 @@ export function resetPreviewStore(): void {
   store = createInitialPreviewStore();
 }
 
+export function getPreviewSampleUrl(
+  space: LutSpace = "rec709",
+  preset?: LutSamplePreset
+): string {
+  const effectivePreset = preset ?? store.settings.lut_sample_preset;
+  if (effectivePreset === "custom" && store.customSampleUrls[space]) {
+    return store.customSampleUrls[space]!;
+  }
+  const key = effectivePreset === "dusk" ? "dusk" : "daylight";
+  return SAMPLE_PHOTOS[key][space];
+}
+
 function getTagNamesForAsset(assetId: number): string[] {
   const ids = store.assetTagLinks.get(assetId);
   if (!ids) return [];
   return store.tags.filter((t) => ids.has(t.id)).map((t) => t.name);
+}
+
+function normalizeSlash(p: string): string {
+  return p.replace(/\\/g, "/");
 }
 
 function evaluateQuery(rawQuery: SearchQuery): Asset[] {
@@ -1087,13 +1412,20 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
   }
 
   const targetRgb = query.color_hex ? hexToRgb(query.color_hex) : null;
-  const targetLab = targetRgb ? rgbToLab(targetRgb[0], targetRgb[1], targetRgb[2]) : null;
+  const targetLab = targetRgb
+    ? rgbToLab(targetRgb[0], targetRgb[1], targetRgb[2])
+    : null;
   const tol = query.color_tolerance ?? 28;
   const searchTokens = (query.text ?? "")
     .trim()
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean);
+
+  const relPrefix = query.rel_path_prefix
+    ? normalizeSlash(query.rel_path_prefix).toLowerCase()
+    : null;
+  const packFilter = query.pack_name ? query.pack_name.toLowerCase() : null;
 
   const missingFilter = query.missing_filter ?? "available_only";
   const matched = store.assets.filter((asset) => {
@@ -1105,11 +1437,26 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
       const link = store.assetTagLinks.get(asset.id);
       if (link && link.size > 0) return false;
     }
-    if (query.kinds && query.kinds.length > 0 && !query.kinds.includes(asset.kind)) {
+    if (
+      query.kinds &&
+      query.kinds.length > 0 &&
+      !query.kinds.includes(asset.kind)
+    ) {
       return false;
     }
-    if (query.exts && query.exts.length > 0 && !query.exts.includes(asset.ext.toLowerCase())) {
+    if (
+      query.exts &&
+      query.exts.length > 0 &&
+      !query.exts.includes(asset.ext.toLowerCase())
+    ) {
       return false;
+    }
+    if (relPrefix) {
+      const normalizedRel = normalizeSlash(asset.rel_path).toLowerCase();
+      if (!normalizedRel.startsWith(relPrefix)) return false;
+    }
+    if (packFilter) {
+      if ((asset.pack_name ?? "").toLowerCase() !== packFilter) return false;
     }
     if (query.min_rating && asset.rating < query.min_rating) return false;
     if (query.collection_id) {
@@ -1124,11 +1471,20 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
         if (!query.tag_ids.every((tid) => assetTags.has(tid))) return false;
       }
     }
-    if (query.duration_min_ms !== undefined && query.duration_min_ms !== null) {
+    if (
+      query.duration_min_ms !== undefined &&
+      query.duration_min_ms !== null
+    ) {
       if ((asset.duration_ms ?? -1) < query.duration_min_ms) return false;
     }
-    if (query.duration_max_ms !== undefined && query.duration_max_ms !== null) {
-      if (asset.duration_ms === null || asset.duration_ms > query.duration_max_ms) {
+    if (
+      query.duration_max_ms !== undefined &&
+      query.duration_max_ms !== null
+    ) {
+      if (
+        asset.duration_ms === null ||
+        asset.duration_ms > query.duration_max_ms
+      ) {
         return false;
       }
     }
@@ -1138,10 +1494,15 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
       if (w <= 0 || h <= 0) return false;
       if (query.orientation === "landscape" && !(w > h)) return false;
       if (query.orientation === "portrait" && !(h > w)) return false;
-      if (query.orientation === "square" && Math.abs(w - h) > Math.max(w, h) * 0.08) {
+      if (
+        query.orientation === "square" &&
+        Math.abs(w - h) > Math.max(w, h) * 0.08
+      ) {
         return false;
       }
-      if (query.orientation === "four_k" && !(w >= 3840 || h >= 2160)) return false;
+      if (query.orientation === "four_k" && !(w >= 3840 || h >= 2160)) {
+        return false;
+      }
     }
     if (targetLab) {
       const palette = store.colorsByAsset.get(asset.id) ?? [];
@@ -1157,6 +1518,7 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
         asset.rel_path,
         asset.ext,
         asset.font_family ?? "",
+        asset.pack_name ?? "",
         asset.notes,
         ...getTagNamesForAsset(asset.id),
       ]
@@ -1187,7 +1549,9 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
         const distOf = (id: number) => {
           const cols = store.colorsByAsset.get(id) ?? [];
           if (cols.length === 0) return 999;
-          return Math.min(...cols.map((c) => deltaE76(targetLab, [c.lab_l, c.lab_a, c.lab_b])));
+          return Math.min(
+            ...cols.map((c) => deltaE76(targetLab, [c.lab_l, c.lab_a, c.lab_b]))
+          );
         };
         return distOf(a.id) - distOf(b.id);
       }
@@ -1200,6 +1564,14 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
 
   return matched;
 }
+
+const BRANCH_DEFS: Array<{ key: CategoryBranchKey; kinds: AssetKind[] }> = [
+  { key: "audio", kinds: ["audio"] },
+  { key: "video", kinds: ["video"] },
+  { key: "lut_preset", kinds: ["lut", "preset"] },
+  { key: "font", kinds: ["font"] },
+  { key: "image_design", kinds: ["image", "vector", "raw", "psd"] },
+];
 
 export const previewBackend = {
   listWatchedFolders(): WatchedFolderSummary[] {
@@ -1220,7 +1592,9 @@ export const previewBackend = {
 
   addWatchedFolder(path: string, label?: string | null): WatchedFolder {
     const cleanLabel =
-      label?.trim() || path.split(/[\\/]/).filter(Boolean).pop() || "Folder Baru";
+      label?.trim() ||
+      path.split(/[\\/]/).filter(Boolean).pop() ||
+      "Folder Baru";
     const folder: WatchedFolder = {
       id: store.nextFolderId++,
       path,
@@ -1276,7 +1650,9 @@ export const previewBackend = {
         const set = store.assetTagLinks.get(a.id);
         return !set || set.size === 0;
       }).length,
-      favorite_count: store.assets.filter((a) => !a.is_missing && a.is_favorite).length,
+      favorite_count: store.assets.filter(
+        (a) => !a.is_missing && a.is_favorite
+      ).length,
       missing_count: store.assets.filter((a) => a.is_missing).length,
     };
 
@@ -1322,7 +1698,12 @@ export const previewBackend = {
     switch (req.action) {
       case "create": {
         const clean = req.name.trim();
-        if (clean && !store.tags.some((t) => t.name.toLowerCase() === clean.toLowerCase())) {
+        if (
+          clean &&
+          !store.tags.some(
+            (t) => t.name.toLowerCase() === clean.toLowerCase()
+          )
+        ) {
           store.tags.push({
             id: store.nextTagId++,
             name: clean,
@@ -1371,7 +1752,9 @@ export const previewBackend = {
       let asset_count = 0;
       if (c.is_smart && c.query_json) {
         try {
-          asset_count = evaluateQuery(JSON.parse(c.query_json) as SearchQuery).length;
+          asset_count = evaluateQuery(
+            JSON.parse(c.query_json) as SearchQuery
+          ).length;
         } catch {
           asset_count = 0;
         }
@@ -1417,7 +1800,9 @@ export const previewBackend = {
         break;
       }
       case "delete": {
-        store.collections = store.collections.filter((c) => c.id !== req.collection_id);
+        store.collections = store.collections.filter(
+          (c) => c.id !== req.collection_id
+        );
         store.collectionAssetLinks.delete(req.collection_id);
         break;
       }
@@ -1462,7 +1847,9 @@ export const previewBackend = {
   },
 
   startNativeDrag(assetIds: number[]): DragResult {
-    const valid = store.assets.filter((a) => assetIds.includes(a.id) && !a.is_missing).length;
+    const valid = store.assets.filter(
+      (a) => assetIds.includes(a.id) && !a.is_missing
+    ).length;
     const skipped = assetIds.length - valid;
     return {
       status: valid > 0 ? "dropped" : "no_valid_files",
@@ -1471,8 +1858,22 @@ export const previewBackend = {
     };
   },
 
+  startNativeDragPaths(paths: string[]): DragResult {
+    return {
+      status: paths.length > 0 ? "dropped" : "no_valid_files",
+      dragged_count: paths.length,
+      skipped_missing: 0,
+    };
+  },
+
   copyAssetsToClipboard(assetIds: number[]): number {
-    return store.assets.filter((a) => assetIds.includes(a.id) && !a.is_missing).length;
+    return store.assets.filter(
+      (a) => assetIds.includes(a.id) && !a.is_missing
+    ).length;
+  },
+
+  copyPathsToClipboard(paths: string[]): number {
+    return paths.length;
   },
 
   getCacheStats(): CacheStats {
@@ -1481,33 +1882,415 @@ export const previewBackend = {
 
   purgeOrphanCache(): PurgeResult {
     const freed = Math.min(store.cacheStats.total_bytes, 2_450_000);
-    store.cacheStats.total_bytes = Math.max(0, store.cacheStats.total_bytes - freed);
+    store.cacheStats.total_bytes = Math.max(
+      0,
+      store.cacheStats.total_bytes - freed
+    );
     return { removed_files: freed > 0 ? 3 : 0, freed_bytes: freed };
   },
 
   getSettings(): AppSettingsResponse {
+    const hasCustom = Boolean(store.settings.ffmpeg_path);
     return {
       settings: { ...store.settings },
       ffmpeg_status: {
-        available: Boolean(store.settings.ffmpeg_path),
+        available: hasCustom,
         ffmpeg_path: store.settings.ffmpeg_path,
         ffprobe_path: store.settings.ffmpeg_path
           ? store.settings.ffmpeg_path.replace(/ffmpeg(\.exe)?$/i, "ffprobe$1")
           : null,
-        version: store.settings.ffmpeg_path ? "ffmpeg 7.1 (pratinjau)" : null,
+        version: hasCustom ? "ffmpeg 7.1 (preview)" : null,
+        source: hasCustom ? "custom" : null,
       },
     };
   },
 
   saveSettings(settings: AppSettings): AppSettingsResponse {
-    store.settings = { ...settings };
+    store.settings = {
+      ...settings,
+      lut_sample_path: settings.lut_sample_rec709_path ?? settings.lut_sample_path,
+    };
     return this.getSettings();
   },
 
-  previewLutDataUrl(assetId: number, intensity: number): string {
-    if (intensity <= 0.02) {
-      return PREVIEW_LUT_BEFORE_SVG;
+  recheckFfmpeg(ffmpegDirOrExe?: string | null): AppSettingsResponse {
+    if (ffmpegDirOrExe !== undefined && ffmpegDirOrExe !== null) {
+      const clean = ffmpegDirOrExe.trim();
+      store.settings.ffmpeg_path = clean
+        ? clean.toLowerCase().endsWith(".exe")
+          ? clean
+          : `${clean.replace(/[\\/]+$/, "")}\\ffmpeg.exe`
+        : null;
     }
-    return PREVIEW_LUT_AFTER_MAP[assetId] ?? PREVIEW_LUT_AFTER_MAP[7];
+    return this.getSettings();
+  },
+
+  setLutSpace(assetId: number, lutSpace: LutSpace): AssetDetail {
+    const asset = store.assets.find((a) => a.id === assetId);
+    if (!asset) {
+      throw new Error(`Aset #${assetId} tidak ditemukan`);
+    }
+    asset.lut_space = lutSpace;
+    asset.updated_at = Date.now();
+    const logTag = store.tags.find((t) => t.name === "lut-log");
+    const recTag = store.tags.find((t) => t.name === "lut-rec709");
+    let link = store.assetTagLinks.get(assetId);
+    if (!link) {
+      link = new Set<number>();
+      store.assetTagLinks.set(assetId, link);
+    }
+    if (logTag) link.delete(logTag.id);
+    if (recTag) link.delete(recTag.id);
+    const chosen = lutSpace === "log" ? logTag : recTag;
+    if (chosen) link.add(chosen.id);
+    return this.getAssetDetail(assetId);
+  },
+
+  setAssetAsLutSample(assetId: number, space: LutSpace): AppSettingsResponse {
+    const asset = store.assets.find((a) => a.id === assetId);
+    if (!asset) {
+      throw new Error(`Aset #${assetId} tidak ditemukan`);
+    }
+    const thumb = asset.thumb_key ? PREVIEW_MEDIA.thumbs[asset.thumb_key] : null;
+    if (thumb) {
+      store.customSampleUrls[space] = thumb;
+    }
+    store.settings.lut_sample_preset = "custom";
+    if (space === "log") {
+      store.settings.lut_sample_log_path = asset.path;
+    } else {
+      store.settings.lut_sample_rec709_path = asset.path;
+      store.settings.lut_sample_path = asset.path;
+    }
+    return this.getSettings();
+  },
+
+  async previewLutDataUrl(
+    assetId: number,
+    intensity: number,
+    samplePreset?: LutSamplePreset | null,
+    sampleSpace?: LutSpace | null
+  ): Promise<string> {
+    const asset = store.assets.find((a) => a.id === assetId);
+    const space: LutSpace = sampleSpace ?? asset?.lut_space ?? "rec709";
+    const sampleUrl = getPreviewSampleUrl(space, samplePreset ?? undefined);
+    return renderPreviewGradedPhoto(sampleUrl, assetId, intensity, space);
+  },
+
+  scaffoldStructuredLibrary(
+    basePath: string,
+    folderName?: string | null
+  ): ScaffoldResult {
+    const cleanBase = basePath.trim().replace(/[\\/]+$/, "") || "D:\\Aset Kreatif";
+    const cleanName = folderName?.trim() || "AssetDeck Library";
+    const rootPath = `${cleanBase}\\${cleanName}`;
+    const folder = this.addWatchedFolder(rootPath, cleanName);
+    store.settings.onboarding_dismissed = true;
+    return {
+      root_path: rootPath,
+      folder,
+      created_dirs: STRUCTURED_SUBDIRS.map((sub) => `${rootPath}\\${sub.replace(/\//g, "\\")}`),
+    };
+  },
+
+  getCategoryTree(): CategoryTree {
+    const active = store.assets.filter((a) => !a.is_missing);
+    const branches: CategoryBranch[] = BRANCH_DEFS.map((def) => {
+      const items = active.filter((a) => def.kinds.includes(a.kind));
+      const subMap = new Map<
+        string,
+        { name: string; rel_path_prefix: string; asset_count: number }
+      >();
+      for (const item of items) {
+        const parts = normalizeSlash(item.rel_path).split("/").filter(Boolean);
+        if (parts.length >= 2) {
+          const name = parts[1];
+          const prefix = `${parts[0]}/${parts[1]}`;
+          const prev = subMap.get(prefix);
+          if (prev) {
+            prev.asset_count++;
+          } else {
+            subMap.set(prefix, { name, rel_path_prefix: prefix, asset_count: 1 });
+          }
+        }
+      }
+      return {
+        key: def.key,
+        kinds: def.kinds,
+        asset_count: items.length,
+        subfolders: Array.from(subMap.values()).sort(
+          (a, b) => b.asset_count - a.asset_count
+        ),
+      };
+    });
+
+    const packMap = new Map<string, number>();
+    for (const item of active) {
+      if (item.pack_name) {
+        packMap.set(item.pack_name, (packMap.get(item.pack_name) ?? 0) + 1);
+      }
+    }
+    const packs = Array.from(packMap.entries())
+      .map(([name, asset_count]) => ({ name, asset_count }))
+      .sort((a, b) => b.asset_count - a.asset_count);
+
+    return { branches, packs };
+  },
+
+  planLibraryOrganization(req: OrganizePlanRequest): OrganizePlan {
+    const src = req.source_dir.trim() || "D:\\Unduhan Mentah\\Campur";
+    const dst = req.target_root.trim() || "D:\\Aset Kreatif\\AssetDeck Library";
+    const std = req.standardize_names;
+
+    const samples: Array<{
+      srcName: string;
+      sub: string;
+      stdName: string;
+      kind: AssetKind;
+      cls: string;
+      bytes: number;
+      pack: string | null;
+      collision: boolean;
+    }> = [
+      {
+        srcName: "Sony SLog3 Teal Amber FINAL (1).cube",
+        sub: "03. LUT & Preset/LUT Log",
+        stdName: "LUT-LOG_CinemaPack_Teal_Amber.cube",
+        kind: "lut",
+        cls: "LUT Log",
+        bytes: 942_120,
+        pack: "CinemaPack",
+        collision: false,
+      },
+      {
+        srcName: "Kodak 2383 Rec709 Copy.cube",
+        sub: "03. LUT & Preset/LUT Rec709",
+        stdName: "LUT-709_CinemaPack_Kodak_2383.cube",
+        kind: "lut",
+        cls: "LUT Rec709",
+        bytes: 318_400,
+        pack: "CinemaPack",
+        collision: false,
+      },
+      {
+        srcName: "Editorial Matte V2.xmp",
+        sub: "03. LUT & Preset/Preset Lightroom",
+        stdName: "XMP_Editorial_Matte_V2.xmp",
+        kind: "preset",
+        cls: "Preset Lightroom",
+        bytes: 18_420,
+        pack: "Editorial",
+        collision: false,
+      },
+      {
+        srcName: "Whoosh Fast Transition (2).wav",
+        sub: "01. Audio/SFX",
+        stdName: "SFX_Whoosh_Fast_Transition_02.wav",
+        kind: "audio",
+        cls: "SFX",
+        bytes: 1_420_000,
+        pack: "WhooshPack",
+        collision: true,
+      },
+      {
+        srcName: "House Groove 122bpm Master.mp3",
+        sub: "01. Audio/BGM",
+        stdName: "BGM_House_Groove_122bpm.mp3",
+        kind: "audio",
+        cls: "BGM",
+        bytes: 4_890_000,
+        pack: "StudioBGM",
+        collision: false,
+      },
+      {
+        srcName: "Drone Bridge 4K60.mp4",
+        sub: "02. Video/B-Roll",
+        stdName: "VID_Drone_Bridge_4K60.mp4",
+        kind: "video",
+        cls: "B-Roll",
+        bytes: 148_400_000,
+        pack: "Drone",
+        collision: false,
+      },
+    ];
+
+    const items: OrganizePlanItem[] = samples.map((s) => {
+      const filename = std ? s.stdName : s.srcName;
+      return {
+        source_path: `${src}\\${s.srcName}`,
+        target_path: `${dst}\\${s.sub.replace(/\//g, "\\")}\\${filename}`,
+        target_subfolder: s.sub,
+        new_filename: filename,
+        kind: s.kind,
+        classification: s.cls,
+        size_bytes: s.bytes,
+        pack_name: s.pack,
+        collision_renamed: s.collision,
+      };
+    });
+
+    return {
+      source_dir: src,
+      target_root: dst,
+      mode: req.mode,
+      standardize_names: req.standardize_names,
+      items,
+      total_files: items.length,
+      total_bytes: items.reduce((acc, i) => acc + i.size_bytes, 0),
+      skipped_unsupported: 2,
+    };
+  },
+
+  executeLibraryOrganization(
+    req: OrganizeExecuteRequest
+  ): OrganizeExecutionResult {
+    const batchId = `batch_${Date.now()}`;
+    store.undoBatches = [
+      {
+        batch_id: batchId,
+        created_at: Date.now(),
+        mode: req.mode,
+        source_dir: req.source_dir,
+        target_root: req.target_root,
+        item_count: req.items.length,
+        reverted: false,
+      },
+      ...store.undoBatches,
+    ];
+    return {
+      batch_id: batchId,
+      mode: req.mode,
+      succeeded: req.items.length,
+      failed: 0,
+      errors: [],
+      target_folder_id: store.folders[0]?.id ?? null,
+    };
+  },
+
+  listUndoBatches(): UndoBatchSummary[] {
+    return store.undoBatches.map((b) => ({ ...b }));
+  },
+
+  undoOrganizationBatch(batchId: string): UndoExecutionResult {
+    const target = store.undoBatches.find((b) => b.batch_id === batchId);
+    if (!target) {
+      return {
+        batch_id: batchId,
+        reverted_count: 0,
+        failed_count: 1,
+        errors: ["Batch tidak ditemukan"],
+      };
+    }
+    target.reverted = true;
+    return {
+      batch_id: batchId,
+      reverted_count: target.item_count,
+      failed_count: 0,
+      errors: [],
+    };
+  },
+
+  exportAudioTrim(
+    assetId: number,
+    startMs: number,
+    endMs: number
+  ): AudioTrimResult {
+    const asset = store.assets.find((a) => a.id === assetId);
+    const dur = Math.max(100, Math.round(endMs - startMs));
+    const sr = asset?.sample_rate ?? 48_000;
+    const ch = asset?.channels ?? 2;
+    const sizeBytes = 44 + Math.round((dur / 1000) * sr * ch * 2);
+    const base = (asset?.filename ?? `audio_${assetId}`).replace(/\.[^.]+$/, "");
+    return {
+      path: `C:\\Users\\Preview\\AppData\\Local\\AssetDeck\\cache\\trims\\${base}_${Math.round(startMs)}_${Math.round(endMs)}.wav`,
+      duration_ms: dur,
+      sample_rate: sr,
+      channels: ch,
+      size_bytes: sizeBytes,
+    };
+  },
+
+  findDuplicates(): DuplicateReport {
+    const byHash = new Map<string, Asset[]>();
+    let hashedFiles = 0;
+    for (const a of store.assets) {
+      if (a.is_missing || !a.content_hash) continue;
+      hashedFiles++;
+      const list = byHash.get(a.content_hash) ?? [];
+      list.push({ ...a });
+      byHash.set(a.content_hash, list);
+    }
+
+    const groups: DuplicateGroup[] = [];
+    for (const [hash, list] of byHash.entries()) {
+      if (list.length < 2) continue;
+      list.sort((a, b) => a.created_at - b.created_at);
+      const sizeBytes = list[0].size_bytes;
+      groups.push({
+        content_hash: hash,
+        size_bytes: sizeBytes,
+        reclaimable_bytes: sizeBytes * (list.length - 1),
+        assets: list,
+      });
+    }
+    groups.sort((a, b) => b.reclaimable_bytes - a.reclaimable_bytes);
+
+    return {
+      groups,
+      total_groups: groups.length,
+      total_duplicate_files: groups.reduce(
+        (acc, g) => acc + (g.assets.length - 1),
+        0
+      ),
+      total_reclaimable_bytes: groups.reduce(
+        (acc, g) => acc + g.reclaimable_bytes,
+        0
+      ),
+      hashed_files: hashedFiles,
+    };
+  },
+
+  trashDuplicateAssets(assetIds: number[]): TrashDuplicatesResult {
+    const reqSet = new Set(assetIds);
+    const byHash = new Map<string, Asset[]>();
+    for (const a of store.assets) {
+      if (a.is_missing || !a.content_hash) continue;
+      const list = byHash.get(a.content_hash) ?? [];
+      list.push(a);
+      byHash.set(a.content_hash, list);
+    }
+
+    const approvedToDelete = new Set<number>();
+    const skipped: number[] = [];
+    let freed = 0;
+
+    for (const id of reqSet) {
+      const target = store.assets.find((a) => a.id === id);
+      if (!target || !target.content_hash) {
+        skipped.push(id);
+        continue;
+      }
+      const group = byHash.get(target.content_hash) ?? [];
+      const remaining = group.filter(
+        (item) => item.id !== id && !approvedToDelete.has(item.id)
+      );
+      if (remaining.length === 0) {
+        skipped.push(id);
+        continue;
+      }
+      approvedToDelete.add(id);
+      freed += target.size_bytes;
+    }
+
+    if (approvedToDelete.size > 0) {
+      store.assets = store.assets.filter((a) => !approvedToDelete.has(a.id));
+    }
+
+    return {
+      trashed_count: approvedToDelete.size,
+      freed_bytes: freed,
+      skipped_ids: skipped,
+      errors: [],
+    };
   },
 };

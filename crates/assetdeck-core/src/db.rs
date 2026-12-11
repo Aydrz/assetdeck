@@ -1,17 +1,26 @@
 use crate::models::{
-    Asset, AssetColor, AssetDetail, AssetKind, AssetMediaPatch, AssetMetaPatch, Collection,
-    CollectionMutation, CollectionSummary, IndexStatus, RemoveSummary, ScannedFile, Tag,
-    TagMutation, TagSummary, WatchedFolder, WatchedFolderSummary,
+    Asset, AssetColor, AssetDetail, AssetKind, AssetMediaPatch, AssetMetaPatch, CategoryBranch,
+    CategoryTree, Collection, CollectionMutation, CollectionSummary, IndexStatus, LutSpace,
+    PackSummary, RemoveSummary, ScannedFile, SubfolderNode, Tag, TagMutation, TagSummary,
+    WatchedFolder, WatchedFolderSummary,
 };
 use crate::path_util::normalize_path_str;
 use crate::{CoreError, CoreResult};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, Transaction};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(crate) const ASSET_SELECT_COLS_ALIASED: &str = "\
+    a.id, a.folder_id, a.path, a.rel_path, a.filename, a.ext, a.kind, a.size_bytes, a.mtime_ms, \
+    a.width, a.height, a.duration_ms, a.sample_rate, a.channels, a.font_family, a.font_style, \
+    a.lut_size, a.lut_space, a.pack_name, a.audio_bpm, a.content_hash, a.has_alpha, \
+    a.dominant_hex, a.thumb_key, a.sprite_frames, a.waveform_peaks, \
+    a.rating, a.is_favorite, a.notes, a.is_missing, a.index_status, a.error_msg, \
+    a.created_at, a.updated_at";
 
 const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS watched_folders (
@@ -30,7 +39,7 @@ CREATE TABLE IF NOT EXISTS assets (
     rel_path       TEXT NOT NULL,
     filename       TEXT NOT NULL,
     ext            TEXT NOT NULL,
-    kind           TEXT NOT NULL CHECK (kind IN ('image','vector','raw','psd','audio','video','lut','font')),
+    kind           TEXT NOT NULL CHECK (kind IN ('image','vector','raw','psd','audio','video','lut','preset','font')),
     size_bytes     INTEGER NOT NULL,
     mtime_ms       INTEGER NOT NULL,
     width          INTEGER,
@@ -41,6 +50,11 @@ CREATE TABLE IF NOT EXISTS assets (
     font_family    TEXT,
     font_style     TEXT,
     lut_size       INTEGER,
+    lut_space      TEXT,
+    pack_name      TEXT,
+    audio_bpm      REAL,
+    content_hash   TEXT,
+    has_alpha      INTEGER NOT NULL DEFAULT 0,
     dominant_hex   TEXT,
     thumb_key      TEXT,
     sprite_frames  INTEGER DEFAULT 0,
@@ -114,6 +128,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS assets_fts USING fts5(
 );
 "#;
 
+const EXTRA_INDEXES_SQL: &str = r#"
+CREATE INDEX IF NOT EXISTS idx_assets_kind_missing ON assets(kind, is_missing);
+CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder_id);
+CREATE INDEX IF NOT EXISTS idx_assets_mtime ON assets(mtime_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_assets_duration ON assets(duration_ms);
+CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(index_status);
+CREATE INDEX IF NOT EXISTS idx_assets_size_missing ON assets(size_bytes, is_missing);
+CREATE INDEX IF NOT EXISTS idx_assets_pack ON assets(pack_name);
+"#;
+
 #[derive(Clone)]
 pub struct Database {
     path: PathBuf,
@@ -130,7 +154,7 @@ impl Database {
             }
         }
 
-        let writer = Connection::open(&path)?;
+        let mut writer = Connection::open(&path)?;
         writer.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
@@ -140,6 +164,8 @@ impl Database {
              PRAGMA cache_size = -32000;",
         )?;
         writer.execute_batch(SCHEMA_SQL)?;
+        migrate_schema(&mut writer)?;
+        writer.execute_batch(EXTRA_INDEXES_SQL)?;
 
         let manager = SqliteConnectionManager::file(&path)
             .with_flags(OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
@@ -270,8 +296,6 @@ impl Database {
         Ok(out)
     }
 
-    /// Removes folder metadata and its FTS5 index entries in one atomic transaction.
-    /// Source files on disk are NEVER modified or deleted.
     pub fn remove_watched_folder(&self, folder_id: i64) -> CoreResult<RemoveSummary> {
         let mut conn = self.lock_writer();
         let tx = conn.transaction()?;
@@ -285,7 +309,10 @@ impl Database {
             "DELETE FROM assets_fts WHERE rowid IN (SELECT id FROM assets WHERE folder_id = ?1)",
             params![folder_id],
         )?;
-        tx.execute("DELETE FROM watched_folders WHERE id = ?1", params![folder_id])?;
+        tx.execute(
+            "DELETE FROM watched_folders WHERE id = ?1",
+            params![folder_id],
+        )?;
         tx.commit()?;
 
         Ok(RemoveSummary {
@@ -304,7 +331,7 @@ impl Database {
     }
 
     /// Upserts scanned files in chunks of 1,000 rows per transaction,
-    /// preserving curation metadata and skipping unchanged `(size_bytes, mtime_ms)` files.
+    /// preserving curation metadata, attaching subfolder auto-tags, and skipping unchanged files.
     pub fn batch_upsert_scanned_files(
         &self,
         folder_id: i64,
@@ -347,25 +374,25 @@ impl Database {
                 let mut insert_stmt = tx.prepare_cached(
                     "INSERT OR IGNORE INTO assets(
                         folder_id, path, rel_path, filename, ext, kind,
-                        size_bytes, mtime_ms, is_missing, index_status, created_at, updated_at
-                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 'pending', ?9, ?9)",
+                        size_bytes, mtime_ms, pack_name, is_missing, index_status, created_at, updated_at
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 'pending', ?10, ?10)",
                 )?;
                 let mut update_changed_stmt = tx.prepare_cached(
                     "UPDATE assets
                      SET rel_path = ?1, filename = ?2, ext = ?3, kind = ?4,
-                         size_bytes = ?5, mtime_ms = ?6, is_missing = 0,
-                         index_status = 'pending', error_msg = NULL, updated_at = ?7
-                     WHERE id = ?8",
+                         size_bytes = ?5, mtime_ms = ?6, pack_name = ?7, content_hash = NULL,
+                         is_missing = 0, index_status = 'pending', error_msg = NULL, updated_at = ?8
+                     WHERE id = ?9",
                 )?;
                 let mut restore_stmt = tx.prepare_cached(
-                    "UPDATE assets SET is_missing = 0, updated_at = ?1 WHERE id = ?2",
+                    "UPDATE assets SET is_missing = 0, pack_name = COALESCE(?1, pack_name), updated_at = ?2 WHERE id = ?3",
                 )?;
 
                 for file in chunk {
                     if let Some(&(id, old_size, old_mtime, was_missing)) = existing.get(&file.path) {
                         if old_size == file.size_bytes && old_mtime == file.mtime_ms {
                             if was_missing {
-                                restore_stmt.execute(params![now, id])?;
+                                restore_stmt.execute(params![file.pack_name, now, id])?;
                                 restored += 1;
                             } else {
                                 unchanged += 1;
@@ -378,9 +405,13 @@ impl Database {
                                 file.kind.as_str(),
                                 file.size_bytes,
                                 file.mtime_ms,
+                                file.pack_name,
                                 now,
                                 id
                             ])?;
+                            if !file.auto_tags.is_empty() {
+                                attach_tags_by_name_tx(&tx, id, &file.auto_tags)?;
+                            }
                             sync_fts_row_tx(&tx, id)?;
                             updated += 1;
                             if was_missing {
@@ -397,14 +428,17 @@ impl Database {
                             file.kind.as_str(),
                             file.size_bytes,
                             file.mtime_ms,
+                            file.pack_name,
                             now
                         ])?;
                         if rows_changed > 0 {
                             let new_id = tx.last_insert_rowid();
+                            if !file.auto_tags.is_empty() {
+                                attach_tags_by_name_tx(&tx, new_id, &file.auto_tags)?;
+                            }
                             sync_fts_row_tx(&tx, new_id)?;
                             inserted += 1;
                         } else {
-                            // Path already indexed under another overlapping watched folder.
                             unchanged += 1;
                         }
                     }
@@ -457,8 +491,9 @@ impl Database {
         let now = now_ms();
         let tx = conn.transaction()?;
         {
-            let mut stmt =
-                tx.prepare_cached("UPDATE assets SET is_missing = 1, updated_at = ?1 WHERE id = ?2")?;
+            let mut stmt = tx.prepare_cached(
+                "UPDATE assets SET is_missing = 1, updated_at = ?1 WHERE id = ?2",
+            )?;
             for &id in &to_mark {
                 stmt.execute(params![now, id])?;
             }
@@ -477,6 +512,7 @@ impl Database {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
+        let has_alpha_int = patch.has_alpha.map(|v| if v { 1i64 } else { 0i64 });
 
         tx.execute(
             "UPDATE assets SET
@@ -488,14 +524,17 @@ impl Database {
                 font_family = COALESCE(?6, font_family),
                 font_style = COALESCE(?7, font_style),
                 lut_size = COALESCE(?8, lut_size),
-                dominant_hex = COALESCE(?9, dominant_hex),
-                thumb_key = COALESCE(?10, thumb_key),
-                sprite_frames = COALESCE(?11, sprite_frames),
-                waveform_peaks = COALESCE(?12, waveform_peaks),
-                index_status = COALESCE(?13, index_status),
-                error_msg = ?14,
-                updated_at = ?15
-             WHERE id = ?16",
+                lut_space = COALESCE(?9, lut_space),
+                audio_bpm = COALESCE(?10, audio_bpm),
+                has_alpha = COALESCE(?11, has_alpha),
+                dominant_hex = COALESCE(?12, dominant_hex),
+                thumb_key = COALESCE(?13, thumb_key),
+                sprite_frames = COALESCE(?14, sprite_frames),
+                waveform_peaks = COALESCE(?15, waveform_peaks),
+                index_status = COALESCE(?16, index_status),
+                error_msg = ?17,
+                updated_at = ?18
+             WHERE id = ?19",
             params![
                 patch.width,
                 patch.height,
@@ -505,6 +544,9 @@ impl Database {
                 patch.font_family,
                 patch.font_style,
                 patch.lut_size,
+                patch.lut_space,
+                patch.audio_bpm,
+                has_alpha_int,
                 patch.dominant_hex,
                 patch.thumb_key,
                 patch.sprite_frames,
@@ -517,7 +559,10 @@ impl Database {
         )?;
 
         if !patch.colors.is_empty() {
-            tx.execute("DELETE FROM asset_colors WHERE asset_id = ?1", params![asset_id])?;
+            tx.execute(
+                "DELETE FROM asset_colors WHERE asset_id = ?1",
+                params![asset_id],
+            )?;
             let mut cstmt = tx.prepare_cached(
                 "INSERT INTO asset_colors(asset_id, rank, hex, lab_l, lab_a, lab_b, ratio)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -535,12 +580,80 @@ impl Database {
             }
         }
 
-        if patch.font_family.is_some() {
+        let mut fts_dirty = patch.font_family.is_some();
+        if !patch.auto_tags.is_empty() {
+            attach_tags_by_name_tx(&tx, asset_id, &patch.auto_tags)?;
+            fts_dirty = true;
+        }
+        if fts_dirty {
             sync_fts_row_tx(&tx, asset_id)?;
         }
 
         tx.commit()?;
         Ok(())
+    }
+
+    /// Updates a `.cube` LUT's color space, swaps `lut-log` <-> `lut-rec709` tags,
+    /// saves its newly rendered thumbnail + colors, and returns the fresh `AssetDetail`.
+    pub fn set_asset_lut_space_and_thumb(
+        &self,
+        asset_id: i64,
+        lut_space: LutSpace,
+        thumb_key: Option<String>,
+        dominant_hex: Option<String>,
+        colors: &[AssetColor],
+    ) -> CoreResult<AssetDetail> {
+        {
+            let mut conn = self.lock_writer();
+            let tx = conn.transaction()?;
+            let now = now_ms();
+
+            tx.execute(
+                "UPDATE assets SET
+                    lut_space = ?1,
+                    thumb_key = COALESCE(?2, thumb_key),
+                    dominant_hex = COALESCE(?3, dominant_hex),
+                    index_status = 'ready',
+                    error_msg = NULL,
+                    updated_at = ?4
+                 WHERE id = ?5",
+                params![lut_space.as_str(), thumb_key, dominant_hex, now, asset_id],
+            )?;
+
+            if !colors.is_empty() {
+                tx.execute(
+                    "DELETE FROM asset_colors WHERE asset_id = ?1",
+                    params![asset_id],
+                )?;
+                let mut cstmt = tx.prepare_cached(
+                    "INSERT INTO asset_colors(asset_id, rank, hex, lab_l, lab_a, lab_b, ratio)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )?;
+                for c in colors {
+                    cstmt.execute(params![
+                        asset_id,
+                        c.rank as i64,
+                        c.hex,
+                        c.lab_l,
+                        c.lab_a,
+                        c.lab_b,
+                        c.ratio
+                    ])?;
+                }
+            }
+
+            // Detach opposite space tag and attach target space tag.
+            tx.execute(
+                "DELETE FROM asset_tags
+                 WHERE asset_id = ?1
+                   AND tag_id IN (SELECT id FROM tags WHERE LOWER(name) = LOWER(?2))",
+                params![asset_id, lut_space.opposite_tag_name()],
+            )?;
+            attach_tags_by_name_tx(&tx, asset_id, &[lut_space.tag_name().to_string()])?;
+            sync_fts_row_tx(&tx, asset_id)?;
+            tx.commit()?;
+        }
+        self.get_asset_detail(asset_id)
     }
 
     pub fn update_asset_meta(&self, asset_ids: &[i64], patch: &AssetMetaPatch) -> CoreResult<u64> {
@@ -586,17 +699,9 @@ impl Database {
 
     pub fn get_asset_detail(&self, asset_id: i64) -> CoreResult<AssetDetail> {
         let conn = self.read_conn()?;
+        let sql = format!("SELECT {ASSET_SELECT_COLS_ALIASED} FROM assets a WHERE a.id = ?1");
         let asset = conn
-            .query_row(
-                "SELECT id, folder_id, path, rel_path, filename, ext, kind, size_bytes, mtime_ms,
-                        width, height, duration_ms, sample_rate, channels, font_family, font_style,
-                        lut_size, dominant_hex, thumb_key, sprite_frames, waveform_peaks,
-                        rating, is_favorite, notes, is_missing, index_status, error_msg,
-                        created_at, updated_at
-                 FROM assets WHERE id = ?1",
-                params![asset_id],
-                row_to_asset,
-            )
+            .query_row(&sql, params![asset_id], row_to_asset)
             .optional()?
             .ok_or_else(|| CoreError::NotFound(format!("asset {asset_id}")))?;
 
@@ -662,7 +767,6 @@ impl Database {
         })
     }
 
-    /// Strict allowlist lookup for `admedia://file/<asset_id>` and drag-out validation.
     pub fn get_available_asset_path(&self, asset_id: i64) -> CoreResult<Option<String>> {
         let conn = self.read_conn()?;
         let path: Option<String> = conn
@@ -678,9 +782,13 @@ impl Database {
     pub fn get_available_asset_paths(&self, asset_ids: &[i64]) -> CoreResult<Vec<(i64, String)>> {
         let conn = self.read_conn()?;
         let mut out = Vec::with_capacity(asset_ids.len());
-        let mut stmt = conn.prepare("SELECT path FROM assets WHERE id = ?1 AND is_missing = 0")?;
+        let mut stmt =
+            conn.prepare("SELECT path FROM assets WHERE id = ?1 AND is_missing = 0")?;
         for &id in asset_ids {
-            if let Some(p) = stmt.query_row(params![id], |r| r.get::<_, String>(0)).optional()? {
+            if let Some(p) = stmt
+                .query_row(params![id], |r| r.get::<_, String>(0))
+                .optional()?
+            {
                 out.push((id, p));
             }
         }
@@ -714,17 +822,9 @@ impl Database {
 
     pub fn get_asset_by_id(&self, asset_id: i64) -> CoreResult<Option<Asset>> {
         let conn = self.read_conn()?;
+        let sql = format!("SELECT {ASSET_SELECT_COLS_ALIASED} FROM assets a WHERE a.id = ?1");
         let asset = conn
-            .query_row(
-                "SELECT id, folder_id, path, rel_path, filename, ext, kind, size_bytes, mtime_ms,
-                        width, height, duration_ms, sample_rate, channels, font_family, font_style,
-                        lut_size, dominant_hex, thumb_key, sprite_frames, waveform_peaks,
-                        rating, is_favorite, notes, is_missing, index_status, error_msg,
-                        created_at, updated_at
-                 FROM assets WHERE id = ?1",
-                params![asset_id],
-                row_to_asset,
-            )
+            .query_row(&sql, params![asset_id], row_to_asset)
             .optional()?;
         Ok(asset)
     }
@@ -746,12 +846,12 @@ impl Database {
         let now = now_ms();
         tx.execute(
             "UPDATE assets SET index_status = 'pending', thumb_key = NULL, error_msg = NULL, updated_at = ?1
-             WHERE kind = 'lut' AND is_missing = 0",
+             WHERE kind IN ('lut', 'preset') AND is_missing = 0",
             params![now],
         )?;
         let ids: Vec<i64> = {
             let mut stmt = tx.prepare(
-                "SELECT id FROM assets WHERE kind = 'lut' AND is_missing = 0 ORDER BY mtime_ms DESC",
+                "SELECT id FROM assets WHERE kind IN ('lut', 'preset') AND is_missing = 0 ORDER BY mtime_ms DESC",
             )?;
             let rows = stmt.query_map([], |r| r.get::<_, i64>(0))?;
             let mut v = Vec::new();
@@ -800,6 +900,171 @@ impl Database {
             keys.insert(r?);
         }
         Ok(keys)
+    }
+
+    /// Returns hierarchical Category -> Subfolder counts and Pack summaries across available assets.
+    pub fn get_category_tree(&self) -> CoreResult<CategoryTree> {
+        let conn = self.read_conn()?;
+
+        let mut stmt = conn.prepare(
+            "SELECT kind, rel_path FROM assets WHERE is_missing = 0",
+        )?;
+
+        let branch_defs: [(&str, &[AssetKind]); 5] = [
+            ("audio", &[AssetKind::Audio]),
+            ("video", &[AssetKind::Video]),
+            ("lut_preset", &[AssetKind::Lut, AssetKind::Preset]),
+            ("font", &[AssetKind::Font]),
+            (
+                "image_design",
+                &[
+                    AssetKind::Image,
+                    AssetKind::Vector,
+                    AssetKind::Raw,
+                    AssetKind::Psd,
+                ],
+            ),
+        ];
+
+        let mut branch_counts: HashMap<&'static str, i64> = HashMap::new();
+        let mut branch_subfolders: HashMap<&'static str, BTreeMap<String, (String, i64)>> =
+            HashMap::new();
+
+        for row in stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (kind_str, rel_path) = row?;
+            let kind = AssetKind::from_db_str(&kind_str).unwrap_or(AssetKind::Image);
+            let branch_key = match kind {
+                AssetKind::Audio => "audio",
+                AssetKind::Video => "video",
+                AssetKind::Lut | AssetKind::Preset => "lut_preset",
+                AssetKind::Font => "font",
+                AssetKind::Image | AssetKind::Vector | AssetKind::Raw | AssetKind::Psd => {
+                    "image_design"
+                }
+            };
+
+            *branch_counts.entry(branch_key).or_insert(0) += 1;
+
+            let norm = rel_path.replace('\\', "/");
+            let parts: Vec<&str> = norm.split('/').filter(|s| !s.is_empty()).collect();
+            if parts.len() >= 2 {
+                let dirs = &parts[..parts.len() - 1];
+                // For structured "01. Audio/SFX/..." use the 2-level prefix; otherwise 1-level dir.
+                let (prefix, label) = if dirs.len() >= 2
+                    && dirs[0].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false)
+                {
+                    (format!("{}/{}", dirs[0], dirs[1]), dirs[1].to_string())
+                } else {
+                    (dirs[0].to_string(), dirs[0].to_string())
+                };
+                let entry = branch_subfolders
+                    .entry(branch_key)
+                    .or_default()
+                    .entry(prefix.clone())
+                    .or_insert_with(|| (label, 0));
+                entry.1 += 1;
+            }
+        }
+
+        let branches = branch_defs
+            .iter()
+            .map(|(key, kinds)| {
+                let subfolders = branch_subfolders
+                    .remove(key)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(rel_path_prefix, (name, asset_count))| SubfolderNode {
+                        name,
+                        rel_path_prefix,
+                        asset_count,
+                    })
+                    .collect();
+                CategoryBranch {
+                    key: (*key).to_string(),
+                    kinds: kinds.to_vec(),
+                    asset_count: *branch_counts.get(key).unwrap_or(&0),
+                    subfolders,
+                }
+            })
+            .collect();
+
+        let mut pack_stmt = conn.prepare(
+            "SELECT pack_name, COUNT(*) AS cnt
+             FROM assets
+             WHERE is_missing = 0 AND pack_name IS NOT NULL AND TRIM(pack_name) != ''
+             GROUP BY pack_name
+             ORDER BY cnt DESC, pack_name COLLATE NOCASE ASC
+             LIMIT 64",
+        )?;
+        let packs = pack_stmt
+            .query_map([], |r| {
+                Ok(PackSummary {
+                    name: r.get(0)?,
+                    asset_count: r.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(CategoryTree { branches, packs })
+    }
+
+    pub fn list_size_collision_candidates(&self) -> CoreResult<Vec<Asset>> {
+        let conn = self.read_conn()?;
+        let sql = format!(
+            "SELECT {ASSET_SELECT_COLS_ALIASED}
+             FROM assets a
+             WHERE a.is_missing = 0
+               AND a.size_bytes > 0
+               AND a.size_bytes IN (
+                   SELECT size_bytes FROM assets
+                   WHERE is_missing = 0 AND size_bytes > 0
+                   GROUP BY size_bytes
+                   HAVING COUNT(*) > 1
+               )
+             ORDER BY a.size_bytes DESC, a.id ASC"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map([], row_to_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn update_content_hashes(&self, updates: &[(i64, String)]) -> CoreResult<()> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock_writer();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached("UPDATE assets SET content_hash = ?1 WHERE id = ?2")?;
+            for (id, hash) in updates {
+                stmt.execute(params![hash, id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_assets_by_ids(&self, asset_ids: &[i64]) -> CoreResult<usize> {
+        if asset_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock_writer();
+        let tx = conn.transaction()?;
+        let mut removed = 0usize;
+        {
+            let mut del_fts = tx.prepare_cached("DELETE FROM assets_fts WHERE rowid = ?1")?;
+            let mut del_asset = tx.prepare_cached("DELETE FROM assets WHERE id = ?1")?;
+            for &id in asset_ids {
+                del_fts.execute(params![id])?;
+                removed += del_asset.execute(params![id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(removed)
     }
 
     pub fn list_tags(&self) -> CoreResult<Vec<TagSummary>> {
@@ -1043,6 +1308,152 @@ impl Database {
     }
 }
 
+/// Safely upgrades existing v0.1.0 databases to support `kind = 'preset'` and extended columns
+/// without dropping or losing any existing rows, tags, colors, or collections.
+fn migrate_schema(conn: &mut Connection) -> CoreResult<()> {
+    let table_sql: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'assets'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+
+    let mut existing_cols: HashSet<String> = HashSet::new();
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(assets)")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        for r in rows {
+            existing_cols.insert(r?);
+        }
+    }
+
+    if !table_sql.contains("'preset'") {
+        conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+        let tx = conn.transaction()?;
+
+        tx.execute_batch(
+            r#"
+            CREATE TABLE assets_v2 (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                folder_id      INTEGER NOT NULL REFERENCES watched_folders(id) ON DELETE CASCADE,
+                path           TEXT NOT NULL UNIQUE,
+                rel_path       TEXT NOT NULL,
+                filename       TEXT NOT NULL,
+                ext            TEXT NOT NULL,
+                kind           TEXT NOT NULL CHECK (kind IN ('image','vector','raw','psd','audio','video','lut','preset','font')),
+                size_bytes     INTEGER NOT NULL,
+                mtime_ms       INTEGER NOT NULL,
+                width          INTEGER,
+                height         INTEGER,
+                duration_ms    INTEGER,
+                sample_rate    INTEGER,
+                channels       INTEGER,
+                font_family    TEXT,
+                font_style     TEXT,
+                lut_size       INTEGER,
+                lut_space      TEXT,
+                pack_name      TEXT,
+                audio_bpm      REAL,
+                content_hash   TEXT,
+                has_alpha      INTEGER NOT NULL DEFAULT 0,
+                dominant_hex   TEXT,
+                thumb_key      TEXT,
+                sprite_frames  INTEGER DEFAULT 0,
+                waveform_peaks TEXT,
+                rating         INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+                is_favorite    INTEGER NOT NULL DEFAULT 0,
+                notes          TEXT NOT NULL DEFAULT '',
+                is_missing     INTEGER NOT NULL DEFAULT 0,
+                index_status   TEXT NOT NULL DEFAULT 'pending' CHECK (index_status IN ('pending','ready','error')),
+                error_msg      TEXT,
+                created_at     INTEGER NOT NULL,
+                updated_at     INTEGER NOT NULL
+            );
+            "#,
+        )?;
+
+        let col_or_null = |name: &str, default_expr: &str| -> String {
+            if existing_cols.contains(name) {
+                name.to_string()
+            } else {
+                default_expr.to_string()
+            }
+        };
+
+        let copy_sql = format!(
+            "INSERT INTO assets_v2 (
+                id, folder_id, path, rel_path, filename, ext, kind, size_bytes, mtime_ms,
+                width, height, duration_ms, sample_rate, channels, font_family, font_style,
+                lut_size, lut_space, pack_name, audio_bpm, content_hash, has_alpha,
+                dominant_hex, thumb_key, sprite_frames, waveform_peaks,
+                rating, is_favorite, notes, is_missing, index_status, error_msg,
+                created_at, updated_at
+             )
+             SELECT
+                id, folder_id, path, rel_path, filename, ext, kind, size_bytes, mtime_ms,
+                width, height, duration_ms, sample_rate, channels, font_family, font_style,
+                lut_size, {lut_space}, {pack_name}, {audio_bpm}, {content_hash}, {has_alpha},
+                dominant_hex, thumb_key, sprite_frames, waveform_peaks,
+                rating, is_favorite, notes, is_missing, index_status, error_msg,
+                created_at, updated_at
+             FROM assets",
+            lut_space = col_or_null("lut_space", "NULL"),
+            pack_name = col_or_null("pack_name", "NULL"),
+            audio_bpm = col_or_null("audio_bpm", "NULL"),
+            content_hash = col_or_null("content_hash", "NULL"),
+            has_alpha = col_or_null("has_alpha", "0"),
+        );
+
+        tx.execute_batch(&copy_sql)?;
+        tx.execute_batch("DROP TABLE assets; ALTER TABLE assets_v2 RENAME TO assets;")?;
+        tx.commit()?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    } else {
+        let alter_cols = [
+            ("lut_space", "TEXT"),
+            ("pack_name", "TEXT"),
+            ("audio_bpm", "REAL"),
+            ("content_hash", "TEXT"),
+            ("has_alpha", "INTEGER NOT NULL DEFAULT 0"),
+        ];
+        for (col, ty) in alter_cols {
+            if !existing_cols.contains(col) {
+                conn.execute(&format!("ALTER TABLE assets ADD COLUMN {col} {ty}"), [])?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn attach_tags_by_name_tx(
+    tx: &Transaction<'_>,
+    asset_id: i64,
+    tag_names: &[String],
+) -> CoreResult<()> {
+    let mut ins_tag = tx.prepare_cached("INSERT OR IGNORE INTO tags(name) VALUES (?1)")?;
+    let mut find_tag =
+        tx.prepare_cached("SELECT id FROM tags WHERE LOWER(name) = LOWER(?1)")?;
+    let mut link =
+        tx.prepare_cached("INSERT OR IGNORE INTO asset_tags(asset_id, tag_id) VALUES (?1, ?2)")?;
+
+    for raw in tag_names {
+        let clean = raw.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        ins_tag.execute(params![clean])?;
+        if let Some(tag_id) = find_tag
+            .query_row(params![clean], |r| r.get::<_, i64>(0))
+            .optional()?
+        {
+            link.execute(params![asset_id, tag_id])?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn sync_fts_row_tx(tx: &Transaction<'_>, asset_id: i64) -> CoreResult<()> {
     tx.execute("DELETE FROM assets_fts WHERE rowid = ?1", params![asset_id])?;
     let row: Option<(String, String, Option<String>, String)> = tx
@@ -1079,11 +1490,11 @@ pub(crate) fn sync_fts_row_tx(tx: &Transaction<'_>, asset_id: i64) -> CoreResult
 
 pub(crate) fn row_to_asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
     let kind_str: String = row.get(6)?;
-    let waveform_raw: Option<String> = row.get(20)?;
+    let waveform_raw: Option<String> = row.get(25)?;
     let waveform_peaks = waveform_raw
         .as_deref()
         .and_then(|s| serde_json::from_str::<Vec<u8>>(s).ok());
-    let status_str: String = row.get(25)?;
+    let status_str: String = row.get(30)?;
 
     Ok(Asset {
         id: row.get(0)?,
@@ -1103,18 +1514,23 @@ pub(crate) fn row_to_asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
         font_family: row.get(14)?,
         font_style: row.get(15)?,
         lut_size: row.get(16)?,
-        dominant_hex: row.get(17)?,
-        thumb_key: row.get(18)?,
-        sprite_frames: row.get::<_, Option<i64>>(19)?.unwrap_or(0),
+        lut_space: row.get(17)?,
+        pack_name: row.get(18)?,
+        audio_bpm: row.get(19)?,
+        content_hash: row.get(20)?,
+        has_alpha: row.get::<_, Option<i64>>(21)?.unwrap_or(0) != 0,
+        dominant_hex: row.get(22)?,
+        thumb_key: row.get(23)?,
+        sprite_frames: row.get::<_, Option<i64>>(24)?.unwrap_or(0),
         waveform_peaks,
-        rating: row.get::<_, i64>(21)?.clamp(0, 5) as u8,
-        is_favorite: row.get::<_, i64>(22)? != 0,
-        notes: row.get(23)?,
-        is_missing: row.get::<_, i64>(24)? != 0,
+        rating: row.get::<_, i64>(26)?.clamp(0, 5) as u8,
+        is_favorite: row.get::<_, i64>(27)? != 0,
+        notes: row.get(28)?,
+        is_missing: row.get::<_, i64>(29)? != 0,
         index_status: IndexStatus::from_db_str(&status_str),
-        error_msg: row.get(26)?,
-        created_at: row.get(27)?,
-        updated_at: row.get(28)?,
+        error_msg: row.get(31)?,
+        created_at: row.get(32)?,
+        updated_at: row.get(33)?,
     })
 }
 
@@ -1129,6 +1545,91 @@ pub fn now_ms() -> i64 {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn migrates_legacy_v01_schema_preserving_assets_tags_and_allowing_preset() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("legacy.db");
+
+        // Build legacy v0.1.0 database without 'preset' kind or extended columns.
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                r#"
+                CREATE TABLE watched_folders (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    path TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_scan_at INTEGER,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE TABLE assets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    folder_id INTEGER NOT NULL REFERENCES watched_folders(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL UNIQUE,
+                    rel_path TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    ext TEXT NOT NULL,
+                    kind TEXT NOT NULL CHECK (kind IN ('image','vector','raw','psd','audio','video','lut','font')),
+                    size_bytes INTEGER NOT NULL,
+                    mtime_ms INTEGER NOT NULL,
+                    width INTEGER, height INTEGER, duration_ms INTEGER, sample_rate INTEGER, channels INTEGER,
+                    font_family TEXT, font_style TEXT, lut_size INTEGER, dominant_hex TEXT, thumb_key TEXT,
+                    sprite_frames INTEGER DEFAULT 0, waveform_peaks TEXT,
+                    rating INTEGER NOT NULL DEFAULT 0, is_favorite INTEGER NOT NULL DEFAULT 0,
+                    notes TEXT NOT NULL DEFAULT '', is_missing INTEGER NOT NULL DEFAULT 0,
+                    index_status TEXT NOT NULL DEFAULT 'pending', error_msg TEXT,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+                );
+                CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, color_hex TEXT);
+                CREATE TABLE asset_tags (asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE, PRIMARY KEY (asset_id, tag_id));
+                INSERT INTO watched_folders(path, label, created_at) VALUES ('D:\OldLib', 'OldLib', 100);
+                INSERT INTO assets(folder_id, path, rel_path, filename, ext, kind, size_bytes, mtime_ms, rating, is_favorite, notes, created_at, updated_at)
+                VALUES (1, 'D:\OldLib\cinematic.cube', 'cinematic.cube', 'cinematic.cube', 'cube', 'lut', 4096, 200, 5, 1, 'kept note', 100, 100);
+                INSERT INTO tags(name) VALUES ('vintage');
+                INSERT INTO asset_tags(asset_id, tag_id) VALUES (1, 1);
+                "#,
+            )
+            .unwrap();
+        }
+
+        let db = Database::open(&db_path).unwrap();
+        let preserved = db.get_asset_detail(1).unwrap();
+        assert_eq!(preserved.asset.rating, 5);
+        assert!(preserved.asset.is_favorite);
+        assert_eq!(preserved.asset.notes, "kept note");
+        assert_eq!(preserved.tags.len(), 1);
+        assert_eq!(preserved.tags[0].name, "vintage");
+
+        // Now inserting a `.xmp` Preset must succeed cleanly!
+        let (ins, _, _, _) = db
+            .batch_upsert_scanned_files(
+                1,
+                &[ScannedFile {
+                    path: r"D:\OldLib\03. LUT & Preset\Preset Lightroom\Warm.xmp".to_string(),
+                    rel_path: "03. LUT & Preset/Preset Lightroom/Warm.xmp".to_string(),
+                    filename: "Warm.xmp".to_string(),
+                    ext: "xmp".to_string(),
+                    kind: AssetKind::Preset,
+                    size_bytes: 512,
+                    mtime_ms: 300,
+                    pack_name: Some("Warm Pack".to_string()),
+                    auto_tags: vec!["preset-xmp".to_string()],
+                }],
+            )
+            .unwrap();
+        assert_eq!(ins, 1);
+
+        let tree = db.get_category_tree().unwrap();
+        let lut_branch = tree
+            .branches
+            .iter()
+            .find(|b| b.key == "lut_preset")
+            .unwrap();
+        assert_eq!(lut_branch.asset_count, 2);
+        assert!(tree.packs.iter().any(|p| p.name == "Warm Pack"));
+    }
 
     #[test]
     fn crud_tags_collections_meta_and_folder_fts_cleanup() {
@@ -1146,6 +1647,8 @@ mod tests {
             kind: AssetKind::Audio,
             size_bytes: 2048,
             mtime_ms: 1000,
+            pack_name: None,
+            auto_tags: vec![],
         }];
         let (ins, upd, unc, res) = db.batch_upsert_scanned_files(folder.id, &files).unwrap();
         assert_eq!((ins, upd, unc, res), (1, 0, 0, 0));

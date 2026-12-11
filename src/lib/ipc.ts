@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
-  PREVIEW_LUT_BEFORE_SVG,
   PREVIEW_MEDIA,
+  getPreviewSampleUrl,
   previewBackend,
 } from "./previewFixtures";
 import type {
@@ -13,19 +13,32 @@ import type {
   AssetDetail,
   AssetMetaPatch,
   AssetUpdatedEvent,
+  AudioTrimResult,
   CacheStats,
+  CategoryTree,
   CollectionMutation,
   CollectionSummary,
   DragResult,
+  DuplicateReport,
   ExternalDropEvent,
   IndexProgressEvent,
+  LutSamplePreset,
+  LutSpace,
+  OrganizeExecuteRequest,
+  OrganizeExecutionResult,
+  OrganizePlan,
+  OrganizePlanRequest,
   PurgeResult,
   RemoveSummary,
+  ScaffoldResult,
   ScanSummary,
   SearchPage,
   SearchQuery,
   TagMutation,
   TagSummary,
+  TrashDuplicatesResult,
+  UndoBatchSummary,
+  UndoExecutionResult,
   WatchedFolder,
   WatchedFolderSummary,
   WatcherDeltaEvent,
@@ -52,10 +65,19 @@ export function buildFileUrl(assetId: number): string {
   return `http://admedia.localhost/file/${assetId}`;
 }
 
-export function buildLutSampleUrl(version?: number): string {
-  return version !== undefined
-    ? `http://admedia.localhost/lut-sample?v=${version}`
+export function buildLutSampleUrl(
+  version?: number,
+  space?: LutSpace,
+  preset?: LutSamplePreset
+): string {
+  const base = space
+    ? `http://admedia.localhost/lut-sample/${space}`
     : "http://admedia.localhost/lut-sample";
+  const params = new URLSearchParams();
+  if (preset) params.set("preset", preset);
+  if (version !== undefined) params.set("v", String(version));
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
 }
 
 export function buildMediaUrl(
@@ -99,11 +121,15 @@ export function resolveFileSrc(asset: Asset): string {
   return buildFileUrl(asset.id);
 }
 
-export function resolveLutSampleSrc(version?: number): string {
+export function resolveLutSampleSrc(
+  version?: number,
+  space: LutSpace = "rec709",
+  preset?: LutSamplePreset
+): string {
   if (isTauriRuntime()) {
-    return buildLutSampleUrl(version);
+    return buildLutSampleUrl(version, space, preset);
   }
-  return PREVIEW_LUT_BEFORE_SVG;
+  return getPreviewSampleUrl(space, preset);
 }
 
 export async function listenIndexProgress(
@@ -231,7 +257,9 @@ export async function reextractAsset(assetId: number): Promise<void> {
 export async function previewLut(
   assetId: number,
   samplePath: string | null,
-  intensity: number
+  intensity: number,
+  samplePreset?: LutSamplePreset | null,
+  sampleSpace?: LutSpace | null
 ): Promise<ArrayBuffer> {
   const clamped = Math.min(1, Math.max(0, intensity));
   if (!isTauriRuntime()) {
@@ -241,21 +269,34 @@ export async function previewLut(
     assetId,
     samplePath: samplePath ?? null,
     intensity: clamped,
+    samplePreset: samplePreset ?? null,
+    sampleSpace: sampleSpace ?? null,
   });
 }
 
 export async function previewLutImageUrl(
   assetId: number,
   samplePath: string | null,
-  intensity: number
+  intensity: number,
+  samplePreset?: LutSamplePreset | null,
+  sampleSpace?: LutSpace | null
 ): Promise<{ url: string; revoke: () => void }> {
   if (!isTauriRuntime()) {
-    return {
-      url: previewBackend.previewLutDataUrl(assetId, intensity),
-      revoke: () => {},
-    };
+    const url = await previewBackend.previewLutDataUrl(
+      assetId,
+      intensity,
+      samplePreset,
+      sampleSpace
+    );
+    return { url, revoke: () => {} };
   }
-  const raw: unknown = await previewLut(assetId, samplePath, intensity);
+  const raw: unknown = await previewLut(
+    assetId,
+    samplePath,
+    intensity,
+    samplePreset,
+    sampleSpace
+  );
   let bytes: Uint8Array<ArrayBuffer>;
   if (raw instanceof ArrayBuffer) {
     bytes = new Uint8Array(raw);
@@ -277,6 +318,143 @@ export async function previewLutImageUrl(
     url: objectUrl,
     revoke: () => URL.revokeObjectURL(objectUrl),
   };
+}
+
+export async function setLutSpace(
+  assetId: number,
+  lutSpace: LutSpace
+): Promise<AssetDetail> {
+  if (!isTauriRuntime()) {
+    return previewBackend.setLutSpace(assetId, lutSpace);
+  }
+  return invoke<AssetDetail>("set_lut_space", { assetId, lutSpace });
+}
+
+export async function setAssetAsLutSample(
+  assetId: number,
+  space: LutSpace
+): Promise<AppSettingsResponse> {
+  if (!isTauriRuntime()) {
+    return previewBackend.setAssetAsLutSample(assetId, space);
+  }
+  return invoke<AppSettingsResponse>("set_asset_as_lut_sample", {
+    assetId,
+    space,
+  });
+}
+
+export async function recheckFfmpeg(
+  ffmpegDirOrExe?: string | null
+): Promise<AppSettingsResponse> {
+  if (!isTauriRuntime()) {
+    return previewBackend.recheckFfmpeg(ffmpegDirOrExe);
+  }
+  return invoke<AppSettingsResponse>("recheck_ffmpeg", {
+    ffmpegDirOrExe: ffmpegDirOrExe ?? null,
+  });
+}
+
+export async function scaffoldStructuredLibrary(
+  basePath: string,
+  folderName?: string | null
+): Promise<ScaffoldResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.scaffoldStructuredLibrary(basePath, folderName);
+  }
+  return invoke<ScaffoldResult>("scaffold_structured_library", {
+    basePath,
+    folderName: folderName ?? null,
+  });
+}
+
+export async function getCategoryTree(): Promise<CategoryTree> {
+  if (!isTauriRuntime()) {
+    return previewBackend.getCategoryTree();
+  }
+  return invoke<CategoryTree>("get_category_tree");
+}
+
+export async function planLibraryOrganization(
+  req: OrganizePlanRequest
+): Promise<OrganizePlan> {
+  if (!isTauriRuntime()) {
+    return previewBackend.planLibraryOrganization(req);
+  }
+  return invoke<OrganizePlan>("plan_library_organization", { req });
+}
+
+export async function executeLibraryOrganization(
+  req: OrganizeExecuteRequest
+): Promise<OrganizeExecutionResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.executeLibraryOrganization(req);
+  }
+  return invoke<OrganizeExecutionResult>("execute_library_organization", {
+    req,
+  });
+}
+
+export async function listUndoBatches(): Promise<UndoBatchSummary[]> {
+  if (!isTauriRuntime()) {
+    return previewBackend.listUndoBatches();
+  }
+  return invoke<UndoBatchSummary[]>("list_undo_batches");
+}
+
+export async function undoOrganizationBatch(
+  batchId: string
+): Promise<UndoExecutionResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.undoOrganizationBatch(batchId);
+  }
+  return invoke<UndoExecutionResult>("undo_organization_batch", { batchId });
+}
+
+export async function exportAudioTrim(
+  assetId: number,
+  startMs: number,
+  endMs: number
+): Promise<AudioTrimResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.exportAudioTrim(assetId, startMs, endMs);
+  }
+  return invoke<AudioTrimResult>("export_audio_trim", {
+    assetId,
+    startMs: Math.round(startMs),
+    endMs: Math.round(endMs),
+  });
+}
+
+export async function startNativeDragPaths(
+  paths: string[]
+): Promise<DragResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.startNativeDragPaths(paths);
+  }
+  return invoke<DragResult>("start_native_drag_paths", { paths });
+}
+
+export async function copyPathsToClipboard(paths: string[]): Promise<number> {
+  if (!isTauriRuntime()) {
+    return previewBackend.copyPathsToClipboard(paths);
+  }
+  return invoke<number>("copy_paths_to_clipboard", { paths });
+}
+
+export async function findDuplicates(): Promise<DuplicateReport> {
+  if (!isTauriRuntime()) {
+    return previewBackend.findDuplicates();
+  }
+  return invoke<DuplicateReport>("find_duplicates");
+}
+
+export async function trashDuplicateAssets(
+  assetIds: number[]
+): Promise<TrashDuplicatesResult> {
+  if (!isTauriRuntime()) {
+    return previewBackend.trashDuplicateAssets(assetIds);
+  }
+  return invoke<TrashDuplicatesResult>("trash_duplicate_assets", { assetIds });
 }
 
 export async function listTags(): Promise<TagSummary[]> {

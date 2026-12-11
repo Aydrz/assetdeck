@@ -32,15 +32,38 @@ pub async fn start_native_drag_for_assets(
         .get_available_asset_paths(&asset_ids)
         .map_err(|e| format!("failed to resolve assets: {e}"))?;
 
-    let mut valid_paths = Vec::with_capacity(resolved.len());
-    for (_, raw_path) in resolved {
+    let raw_paths: Vec<String> = resolved.into_iter().map(|(_, p)| p).collect();
+    let skipped_db = asset_ids.len().saturating_sub(raw_paths.len());
+    let mut res = start_native_drag_for_paths(app, state, raw_paths).await?;
+    res.skipped_missing = res.skipped_missing.saturating_add(skipped_db);
+    Ok(res)
+}
+
+/// Validates direct file paths (e.g. trimmed audio WAV clips), strips `\\?\`, guards against self-drop,
+/// and runs Win32 OLE `DoDragDrop` (`CF_HDROP` + `DROPEFFECT_COPY`) on the STA UI main thread.
+pub async fn start_native_drag_for_paths(
+    app: &AppHandle,
+    state: &AppState,
+    paths: Vec<String>,
+) -> Result<DragResult, String> {
+    if paths.is_empty() {
+        return Ok(DragResult {
+            status: "no_valid_files".to_string(),
+            dragged_count: 0,
+            skipped_missing: 0,
+        });
+    }
+
+    let total_req = paths.len();
+    let mut valid_paths = Vec::with_capacity(total_req);
+    for raw_path in paths {
         let clean = normalize_path_str(&raw_path);
         if Path::new(&clean).is_file() {
             valid_paths.push(clean);
         }
     }
 
-    let skipped_missing = asset_ids.len().saturating_sub(valid_paths.len());
+    let skipped_missing = total_req.saturating_sub(valid_paths.len());
     if valid_paths.is_empty() {
         return Ok(DragResult {
             status: "no_valid_files".to_string(),
@@ -103,9 +126,14 @@ pub fn copy_assets_to_clipboard_sync(
         .get_available_asset_paths(asset_ids)
         .map_err(|e| format!("failed to resolve assets: {e}"))?;
 
-    let valid_paths: Vec<String> = resolved
-        .into_iter()
-        .map(|(_, p)| normalize_path_str(&p))
+    let raw_paths: Vec<String> = resolved.into_iter().map(|(_, p)| p).collect();
+    copy_paths_to_clipboard_sync(&raw_paths)
+}
+
+pub fn copy_paths_to_clipboard_sync(paths: &[String]) -> Result<u64, String> {
+    let valid_paths: Vec<String> = paths
+        .iter()
+        .map(|p| normalize_path_str(p))
         .filter(|p| Path::new(p).is_file())
         .collect();
 

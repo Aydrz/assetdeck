@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertCircle, FolderPlus, RotateCcw, Search } from "lucide-react";
+import {
+  AlertCircle,
+  FolderPlus,
+  FolderTree,
+  RotateCcw,
+  Search,
+} from "lucide-react";
 import { startPointerDragGesture } from "../lib/dragGesture";
 import { fontLoader } from "../lib/fontLoader";
 import { formatCount } from "../lib/format";
-import type { Asset } from "../lib/types";
+import { useI18n } from "../lib/i18n";
+import type { Asset, LutSamplePreset } from "../lib/types";
 import { AudioCard } from "./cards/AudioCard";
 import { FontCard } from "./cards/FontCard";
 import { LutCard } from "./cards/LutCard";
@@ -27,8 +34,13 @@ export interface AssetGridProps {
   fontSampleText: string;
   fontSampleSize: number;
   ffmpegAvailable: boolean;
+  lutSamplePreset: LutSamplePreset;
+  lutSampleVersion: number;
   onColumnsChange?: (columns: number) => void;
-  onSelectAsset: (asset: Asset, event: React.MouseEvent | React.KeyboardEvent) => void;
+  onSelectAsset: (
+    asset: Asset,
+    event: React.MouseEvent | React.KeyboardEvent
+  ) => void;
   onClearSelection: () => void;
   onOpenQuickLook: (asset: Asset) => void;
   onToggleFavorite: (asset: Asset) => void;
@@ -36,6 +48,7 @@ export interface AssetGridProps {
   onPrioritizeThumbnails: (assetIds: number[]) => void;
   onLoadMore: () => void;
   onAddFolder: () => void;
+  onOpenOnboarding: () => void;
   onResetFilters: () => void;
   onRetry: () => void;
   onCopyFontFamily?: (family: string) => void;
@@ -54,6 +67,8 @@ export function AssetGrid({
   fontSampleText,
   fontSampleSize,
   ffmpegAvailable,
+  lutSamplePreset,
+  lutSampleVersion,
   onColumnsChange,
   onSelectAsset,
   onClearSelection,
@@ -63,10 +78,12 @@ export function AssetGrid({
   onPrioritizeThumbnails,
   onLoadMore,
   onAddFolder,
+  onOpenOnboarding,
   onResetFilters,
   onRetry,
   onCopyFontFamily,
 }: AssetGridProps) {
+  const { lang, t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(960);
 
@@ -90,7 +107,10 @@ export function AssetGrid({
 
   const columns = useMemo(() => {
     const usable = Math.max(240, containerWidth - GRID_PADDING * 2);
-    return Math.max(1, Math.floor((usable + GRID_GAP) / (cardSize + GRID_GAP)));
+    return Math.max(
+      1,
+      Math.floor((usable + GRID_GAP) / (cardSize + GRID_GAP))
+    );
   }, [containerWidth, cardSize]);
 
   useEffect(() => {
@@ -189,7 +209,15 @@ export function AssetGrid({
           />
         );
       case "lut":
-        return <LutCard key={asset.id} {...common} />;
+      case "preset":
+        return (
+          <LutCard
+            key={asset.id}
+            {...common}
+            lutSamplePreset={lutSamplePreset}
+            lutSampleVersion={lutSampleVersion}
+          />
+        );
       case "font":
         return (
           <FontCard
@@ -226,7 +254,7 @@ export function AssetGrid({
             onClick={onRetry}
             className="h-8 shrink-0 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
-            Coba Lagi
+            {t.retryBtn}
           </button>
         </div>
       )}
@@ -234,11 +262,11 @@ export function AssetGrid({
       {loading && assets.length === 0 ? (
         <div
           aria-busy="true"
-          aria-label="Memuat pustaka aset"
+          aria-label={t.loadingAssetsAria}
           className="flex flex-1 flex-col p-4"
         >
           <p className="mb-3 text-xs text-[var(--text-muted)]">
-            Memuat daftar aset lokal
+            {t.loadingAssetsLabel}
           </p>
           <div
             className="grid gap-4"
@@ -267,36 +295,54 @@ export function AssetGrid({
         <div className="flex flex-1 items-center justify-center p-8">
           {!hasFolders ? (
             <div className="max-w-md rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--accent-ink)]">
-                <FolderPlus size={20} strokeWidth={1.5} aria-hidden="true" />
+              <div className="flex items-center justify-center gap-2">
+                <FolderPlus
+                  size={18}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--accent-ink)]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-medium text-[var(--text-primary)]">
+                  {t.emptyNoFolderTitle}
+                </h2>
               </div>
-              <h2 className="text-base font-medium text-[var(--text-primary)]">
-                Belum ada folder pantauan
-              </h2>
               <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                Tambahkan folder aset untuk mengindeks media lokal tanpa menyalin
-                atau mengubah berkas asli.
+                {t.emptyNoFolderBody}
               </p>
-              <button
-                type="button"
-                onClick={onAddFolder}
-                className="mt-5 inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-4 text-sm font-medium text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-solid-hover)]"
-              >
-                <FolderPlus size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>Tambah Folder</span>
-              </button>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenOnboarding}
+                  className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-4 text-xs font-medium text-[var(--accent-on-solid)] transition-colors hover:bg-[var(--accent-solid-hover)]"
+                >
+                  <FolderTree size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.createStructuredBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onAddFolder}
+                  className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+                >
+                  <FolderPlus size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.addFolderBtn}</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="max-w-md rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-muted)]">
-                <Search size={20} strokeWidth={1.5} aria-hidden="true" />
+              <div className="flex items-center justify-center gap-2">
+                <Search
+                  size={18}
+                  strokeWidth={1.5}
+                  className="shrink-0 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                  {t.emptyNoMatchTitle}
+                </h2>
               </div>
-              <h2 className="text-sm font-medium text-[var(--text-primary)]">
-                Tidak ada aset yang cocok
-              </h2>
               <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                Ubah kata pencarian atau bersihkan filter aktif untuk melihat
-                seluruh isi pustaka.
+                {t.emptyNoMatchBody}
               </p>
               <button
                 type="button"
@@ -304,7 +350,7 @@ export function AssetGrid({
                 className="mt-4 inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-4 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
               >
                 <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span>Reset Filter</span>
+                <span>{t.resetFilters}</span>
               </button>
             </div>
           )}
@@ -314,7 +360,7 @@ export function AssetGrid({
           <div
             ref={scrollRef}
             role="listbox"
-            aria-label={`Daftar aset (${total} item)`}
+            aria-label={t.assetListAria(total)}
             aria-multiselectable="true"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
@@ -361,8 +407,10 @@ export function AssetGrid({
             className="flex h-9 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-rail)] px-4 text-xs text-[var(--text-muted)]"
           >
             <span className="font-mono-tabular">
-              Menampilkan {formatCount(assets.length)} dari {formatCount(total)}{" "}
-              aset
+              {t.showingCount(
+                formatCount(assets.length, lang),
+                formatCount(total, lang)
+              )}
             </span>
             {hasMore && (
               <button
@@ -371,7 +419,7 @@ export function AssetGrid({
                 onClick={onLoadMore}
                 className="h-7 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
               >
-                {loadingMore ? "Memuat" : "Muat Lagi"}
+                {loadingMore ? t.loadingShort : t.loadMoreBtn}
               </button>
             )}
           </div>

@@ -10,7 +10,9 @@ import {
   ImagePlus,
   Pause,
   Play,
+  Repeat,
   RotateCcw,
+  Scissors,
   Star,
   Volume2,
   X,
@@ -18,22 +20,29 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { audioPlayer, type AudioPlayerState } from "../lib/audioPlayer";
+import { startPointerDragGesture } from "../lib/dragGesture";
 import { fontLoader } from "../lib/fontLoader";
 import {
+  formatBpm,
   formatBytes,
   formatDimensions,
   formatDurationMs,
   hasTransparencyBg,
 } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import {
+  copyPathsToClipboard,
+  exportAudioTrim,
+  isTauriRuntime,
   pickFileDialog,
   previewLutImageUrl,
   resolveFileSrc,
   resolveLutSampleSrc,
   resolveThumbSrc,
+  startNativeDragPaths,
 } from "../lib/ipc";
 import { useModalFocusTrap } from "../lib/modalFocus";
-import type { Asset } from "../lib/types";
+import type { Asset, LutSamplePreset, LutSpace } from "../lib/types";
 
 const FONT_WATERFALL_SIZES = [12, 16, 22, 30, 42, 56, 64];
 
@@ -41,7 +50,9 @@ export interface QuickLookModalProps {
   asset: Asset | null;
   hasPrev: boolean;
   hasNext: boolean;
-  lutSamplePath: string | null;
+  lutSamplePreset: LutSamplePreset;
+  lutSampleRec709Path: string | null;
+  lutSampleLogPath: string | null;
   lutSampleVersion: number;
   fontSampleText: string;
   onClose: () => void;
@@ -50,14 +61,17 @@ export interface QuickLookModalProps {
   onToggleFavorite: (asset: Asset) => void;
   onOpenDefaultApp: (assetId: number) => void;
   onRevealExplorer: (assetId: number) => void;
-  onUpdateLutSamplePath: (path: string | null) => void;
+  onUpdateLutSamplePath: (path: string | null, space: LutSpace) => void;
+  onNotify?: (message: string) => void;
 }
 
 export function QuickLookModal({
   asset,
   hasPrev,
   hasNext,
-  lutSamplePath,
+  lutSamplePreset,
+  lutSampleRec709Path,
+  lutSampleLogPath,
   lutSampleVersion,
   fontSampleText,
   onClose,
@@ -67,11 +81,15 @@ export function QuickLookModal({
   onOpenDefaultApp,
   onRevealExplorer,
   onUpdateLutSamplePath,
+  onNotify,
 }: QuickLookModalProps) {
+  const { lang, t } = useI18n();
   const [zoom, setZoom] = useState<number>(1);
   const [checkerboard, setCheckerboard] = useState<boolean>(true);
   const [splitPct, setSplitPct] = useState<number>(50);
   const [lutIntensity, setLutIntensity] = useState<number>(100);
+  const [activeSamplePreset, setActiveSamplePreset] =
+    useState<LutSamplePreset>(lutSamplePreset);
   const [lutAfterUrl, setLutAfterUrl] = useState<string | null>(null);
   const [lutLoading, setLutLoading] = useState<boolean>(false);
   const [localFontText, setLocalFontText] = useState<string>(fontSampleText);
@@ -80,14 +98,25 @@ export function QuickLookModal({
   const [audioState, setAudioState] = useState<AudioPlayerState>(() =>
     audioPlayer.getState()
   );
+  const [trimStartRatio, setTrimStartRatio] = useState<number>(0);
+  const [trimEndRatio, setTrimEndRatio] = useState<number>(1);
+  const [trimLoop, setTrimLoop] = useState<boolean>(false);
+  const [trimBusy, setTrimBusy] = useState<boolean>(false);
+  const [cachedTrimPath, setCachedTrimPath] = useState<string | null>(null);
+
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const splitBoxRef = useRef<HTMLDivElement | null>(null);
+  const trimWaveRef = useRef<HTMLDivElement | null>(null);
 
   useModalFocusTrap(Boolean(asset), dialogRef);
 
   useEffect(() => {
     setLocalFontText(fontSampleText);
   }, [fontSampleText]);
+
+  useEffect(() => {
+    setActiveSamplePreset(lutSamplePreset);
+  }, [lutSamplePreset]);
 
   useEffect(() => {
     return audioPlayer.subscribe(setAudioState);
@@ -99,10 +128,62 @@ export function QuickLookModal({
     setCheckerboard(hasTransparencyBg(asset.ext, asset.kind));
     setSplitPct(50);
     setLutIntensity(100);
+    setTrimStartRatio(0);
+    setTrimEndRatio(1);
+    setTrimLoop(false);
+    setCachedTrimPath(null);
+    audioPlayer.setLoopRange(null);
   }, [asset?.id, asset?.ext, asset?.kind]);
 
   useEffect(() => {
-    if (!asset || asset.kind !== "lut") {
+    if (!asset || asset.kind !== "audio") {
+      audioPlayer.setLoopRange(null);
+      return;
+    }
+    audioPlayer.setLoopRange(
+      trimLoop ? [trimStartRatio, trimEndRatio] : null
+    );
+    return () => {
+      audioPlayer.setLoopRange(null);
+    };
+  }, [asset, trimLoop, trimStartRatio, trimEndRatio]);
+
+  // Pre-export trimmed WAV in desktop mode when handles settle so Win32 drag is immediate.
+  useEffect(() => {
+    if (!asset || asset.kind !== "audio" || asset.is_missing) {
+      setCachedTrimPath(null);
+      return;
+    }
+    const durMs = asset.duration_ms ?? 0;
+    if (durMs <= 0) return;
+    setCachedTrimPath(null);
+    if (!isTauriRuntime()) return;
+
+    const startMs = Math.round(trimStartRatio * durMs);
+    const endMs = Math.max(startMs + 100, Math.round(trimEndRatio * durMs));
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void exportAudioTrim(asset.id, startMs, endMs)
+        .then((res) => {
+          if (!cancelled) setCachedTrimPath(res.path);
+        })
+        .catch(() => {});
+    }, 280);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [asset, trimStartRatio, trimEndRatio]);
+
+  const isGradeAsset =
+    Boolean(asset) && (asset?.kind === "lut" || asset?.kind === "preset");
+  const activeSpace: LutSpace =
+    asset?.kind === "preset" ? "rec709" : asset?.lut_space ?? "rec709";
+  const activeCustomPath =
+    activeSpace === "log" ? lutSampleLogPath : lutSampleRec709Path;
+
+  useEffect(() => {
+    if (!asset || !isGradeAsset) {
       setLutAfterUrl(null);
       return;
     }
@@ -111,7 +192,15 @@ export function QuickLookModal({
     setLutLoading(true);
 
     const timer = window.setTimeout(() => {
-      void previewLutImageUrl(asset.id, lutSamplePath, lutIntensity / 100)
+      const samplePathArg =
+        activeSamplePreset === "custom" ? activeCustomPath : null;
+      void previewLutImageUrl(
+        asset.id,
+        samplePathArg,
+        lutIntensity / 100,
+        activeSamplePreset,
+        activeSpace
+      )
         .then((res) => {
           if (cancelled) {
             res.revoke();
@@ -135,7 +224,15 @@ export function QuickLookModal({
       window.clearTimeout(timer);
       if (revokeFn) revokeFn();
     };
-  }, [asset, lutIntensity, lutSamplePath, lutSampleVersion]);
+  }, [
+    asset,
+    isGradeAsset,
+    lutIntensity,
+    activeSamplePreset,
+    activeCustomPath,
+    activeSpace,
+    lutSampleVersion,
+  ]);
 
   useEffect(() => {
     if (!asset || asset.kind !== "font" || asset.is_missing) {
@@ -154,11 +251,23 @@ export function QuickLookModal({
   if (!asset) return null;
 
   const dims = formatDimensions(asset.width, asset.height);
+  const bpmText = formatBpm(asset.audio_bpm);
   const fileUrl = resolveFileSrc(asset);
   const thumbUrl = resolveThumbSrc(asset);
-  const lutBeforeUrl = resolveLutSampleSrc(lutSampleVersion);
+  const lutBeforeUrl = resolveLutSampleSrc(
+    lutSampleVersion,
+    activeSpace,
+    activeSamplePreset
+  );
   const isAudioPlaying =
     audioState.activeAssetId === asset.id && audioState.playing;
+  const durationMs = asset.duration_ms ?? 2000;
+  const trimStartMs = Math.round(trimStartRatio * durationMs);
+  const trimEndMs = Math.max(
+    trimStartMs + 100,
+    Math.round(trimEndRatio * durationMs)
+  );
+  const trimLenMs = Math.max(100, trimEndMs - trimStartMs);
 
   function handleSplitPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     const box = splitBoxRef.current;
@@ -182,15 +291,86 @@ export function QuickLookModal({
     window.addEventListener("pointerup", onUp);
   }
 
+  function handleTrimHandlePointerDown(
+    edge: "in" | "out",
+    e: React.PointerEvent<HTMLButtonElement>
+  ) {
+    e.stopPropagation();
+    const box = trimWaveRef.current;
+    if (!box) return;
+    const update = (clientX: number) => {
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      if (edge === "in") {
+        setTrimStartRatio((prev) =>
+          Math.min(trimEndRatio - 0.04, Math.max(0, Number.isFinite(ratio) ? ratio : prev))
+        );
+      } else {
+        setTrimEndRatio((prev) =>
+          Math.max(trimStartRatio + 0.04, Math.min(1, Number.isFinite(ratio) ? ratio : prev))
+        );
+      }
+    };
+    const onMove = (ev: PointerEvent) => update(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  async function handleCopyTrim() {
+    if (!asset || asset.is_missing) return;
+    setTrimBusy(true);
+    try {
+      const exported = await exportAudioTrim(asset.id, trimStartMs, trimEndMs);
+      setCachedTrimPath(exported.path);
+      await copyPathsToClipboard([exported.path]);
+      onNotify?.(t.toasts.trimCopied(formatDurationMs(exported.duration_ms)));
+    } finally {
+      setTrimBusy(false);
+    }
+  }
+
+  function handleDragTrimStart(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!asset || asset.is_missing) return;
+    const currentAssetId = asset.id;
+    startPointerDragGesture(
+      e,
+      () => {
+        void (async () => {
+          setTrimBusy(true);
+          try {
+            const path =
+              cachedTrimPath ??
+              (await exportAudioTrim(currentAssetId, trimStartMs, trimEndMs))
+                .path;
+            setCachedTrimPath(path);
+            await startNativeDragPaths([path]);
+            onNotify?.(t.toasts.trimDragReady(formatDurationMs(trimLenMs)));
+          } finally {
+            setTrimBusy(false);
+          }
+        })();
+      },
+      () => {
+        onNotify?.(t.toasts.trimDragHint);
+      }
+    );
+  }
+
   async function handlePickLutSample() {
-    const picked = await pickFileDialog("Pilih Foto Sampel LUT", [
+    const picked = await pickFileDialog(t.changeSampleBtn, [
       "png",
       "jpg",
       "jpeg",
       "webp",
     ]);
     if (picked) {
-      onUpdateLutSamplePath(picked);
+      setActiveSamplePreset("custom");
+      onUpdateLutSamplePath(picked, activeSpace);
     }
   }
 
@@ -207,12 +387,19 @@ export function QuickLookModal({
     window.setTimeout(() => setCopiedFont(false), 1400);
   }
 
+  const gradeBadgeLabel =
+    asset.kind === "preset"
+      ? "XMP"
+      : activeSpace === "log"
+        ? "LOG"
+        : "REC.709";
+
   return (
     <div
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Pratinjau ${asset.filename}`}
+      aria-label={t.quickLookAria(asset.filename)}
       tabIndex={-1}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -228,7 +415,8 @@ export function QuickLookModal({
             {asset.ext.toUpperCase()}
             {dims ? ` ${dims}` : ""}
             {asset.duration_ms ? ` ${formatDurationMs(asset.duration_ms)}` : ""}
-            {` ${formatBytes(asset.size_bytes)}`}
+            {bpmText ? ` ${bpmText}` : ""}
+            {` ${formatBytes(asset.size_bytes, lang)}`}
           </span>
         </div>
 
@@ -237,7 +425,7 @@ export function QuickLookModal({
             type="button"
             disabled={!hasPrev}
             onClick={onPrev}
-            aria-label="Aset sebelumnya"
+            aria-label={t.prevAssetAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -246,7 +434,7 @@ export function QuickLookModal({
             type="button"
             disabled={!hasNext}
             onClick={onNext}
-            aria-label="Aset berikutnya"
+            aria-label={t.nextAssetAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -255,7 +443,7 @@ export function QuickLookModal({
           <button
             type="button"
             aria-pressed={asset.is_favorite}
-            aria-label="Ubah status favorit"
+            aria-label={t.toggleFavoriteAria}
             onClick={() => onToggleFavorite(asset)}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
@@ -275,7 +463,7 @@ export function QuickLookModal({
             className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             <FolderOpen size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Explorer</span>
+            <span>{t.explorerBtn}</span>
           </button>
 
           <button
@@ -285,13 +473,13 @@ export function QuickLookModal({
             className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             <ExternalLink size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Buka</span>
+            <span>{t.openShort}</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup pratinjau"
+            aria-label={t.closePreviewAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <X size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -300,7 +488,7 @@ export function QuickLookModal({
       </div>
 
       <div className="mx-auto mt-3 flex min-h-0 w-full max-w-6xl flex-1 flex-col items-center justify-center overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
-        {asset.kind === "lut" && (
+        {isGradeAsset && (
           <div className="flex h-full w-full flex-col items-center justify-between gap-4">
             <div
               ref={splitBoxRef}
@@ -310,7 +498,7 @@ export function QuickLookModal({
             >
               <img
                 src={lutAfterUrl ?? thumbUrl ?? lutBeforeUrl}
-                alt={`Sesudah LUT ${asset.filename}`}
+                alt={`${t.afterLabel} ${asset.filename}`}
                 width={720}
                 height={450}
                 draggable={false}
@@ -326,7 +514,7 @@ export function QuickLookModal({
               >
                 <img
                   src={lutBeforeUrl}
-                  alt="Foto sampel sebelum LUT"
+                  alt={t.beforeLabel}
                   width={720}
                   height={450}
                   draggable={false}
@@ -345,15 +533,29 @@ export function QuickLookModal({
                 </div>
               </div>
 
-              <span
-                className="pointer-events-none absolute top-3 left-3 rounded-[4px] px-2 py-1 text-xs font-medium"
-                style={{
-                  backgroundColor: "var(--media-scrim)",
-                  color: "var(--media-scrim-ink)",
-                }}
-              >
-                Sebelum
-              </span>
+              <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-1.5">
+                <span
+                  className="rounded-[4px] px-2 py-1 text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--media-scrim)",
+                    color: "var(--media-scrim-ink)",
+                  }}
+                >
+                  {t.beforeLabel}
+                </span>
+                <span
+                  className="font-mono-tabular rounded-[4px] px-2 py-1 text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--media-scrim)",
+                    color:
+                      activeSpace === "log" && asset.kind === "lut"
+                        ? "var(--media-scrim-warn)"
+                        : "var(--media-scrim-accent)",
+                  }}
+                >
+                  {gradeBadgeLabel}
+                </span>
+              </div>
               <span
                 className="font-mono-tabular pointer-events-none absolute top-3 right-3 rounded-[4px] px-2 py-1 text-xs font-medium"
                 style={{
@@ -361,17 +563,17 @@ export function QuickLookModal({
                   color: "var(--media-scrim-ink)",
                 }}
               >
-                Sesudah {lutIntensity}%{lutLoading ? " ..." : ""}
+                {t.afterLabel} {lutIntensity}%{lutLoading ? " ..." : ""}
               </span>
             </div>
 
-            <div className="flex w-full max-w-4xl flex-wrap items-center justify-between gap-4 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
-              <div className="flex items-center gap-3">
+            <div className="flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+              <div className="flex items-center gap-2.5">
                 <label
                   htmlFor="lut-split-slider"
                   className="text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  Pembelah
+                  {t.splitLabel}
                 </label>
                 <input
                   id="lut-split-slider"
@@ -380,20 +582,20 @@ export function QuickLookModal({
                   max={100}
                   value={splitPct}
                   onChange={(e) => setSplitPct(Number(e.target.value))}
-                  aria-label="Posisi pembelah Sebelum dan Sesudah"
-                  className="ad-range w-32"
+                  aria-label={t.splitSliderAria}
+                  className="ad-range w-24"
                 />
-                <span className="font-mono-tabular w-10 text-right text-xs text-[var(--text-muted)]">
+                <span className="font-mono-tabular w-9 text-right text-xs text-[var(--text-muted)]">
                   {splitPct}%
                 </span>
               </div>
 
-              <div className="flex min-w-[220px] flex-1 items-center gap-3">
+              <div className="flex min-w-[180px] flex-1 items-center gap-2.5">
                 <label
                   htmlFor="lut-intensity-slider"
                   className="shrink-0 text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  Intensitas
+                  {t.intensityLabel}
                 </label>
                 <div className="relative flex flex-1 items-center">
                   <div className="ad-hatch-track pointer-events-none absolute inset-x-0">
@@ -412,35 +614,66 @@ export function QuickLookModal({
                     step={1}
                     value={lutIntensity}
                     onChange={(e) => setLutIntensity(Number(e.target.value))}
-                    aria-label="Intensitas LUT"
+                    aria-label={t.intensitySliderAria}
                     className="relative z-10 h-5 w-full cursor-pointer opacity-0"
                   />
                 </div>
                 <span
                   data-testid="lut-intensity-value"
-                  className="font-mono-tabular w-10 text-right text-xs font-medium text-[var(--accent-ink)]"
+                  className="font-mono-tabular w-9 text-right text-xs font-medium text-[var(--accent-ink)]"
                 >
                   {lutIntensity}%
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  role="group"
+                  aria-label={t.samplePresetLabel}
+                  className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-0.5"
+                >
+                  {(
+                    [
+                      ["daylight", t.sampleDaylight],
+                      ["dusk", t.sampleDusk],
+                      ["custom", t.sampleCustom],
+                    ] as Array<[LutSamplePreset, string]>
+                  ).map(([presetId, label]) => (
+                    <button
+                      key={presetId}
+                      type="button"
+                      aria-pressed={activeSamplePreset === presetId}
+                      onClick={() => setActiveSamplePreset(presetId)}
+                      className={[
+                        "h-7 rounded-[4px] px-2 text-xs font-medium transition-colors",
+                        activeSamplePreset === presetId
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                      ].join(" ")}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => void handlePickLutSample()}
-                  className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                 >
                   <ImagePlus size={14} strokeWidth={1.5} aria-hidden="true" />
-                  <span>Ganti Sampel</span>
+                  <span>{t.changeSampleBtn}</span>
                 </button>
-                {lutSamplePath && (
+                {activeCustomPath && (
                   <button
                     type="button"
-                    onClick={() => onUpdateLutSamplePath(null)}
-                    className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                    onClick={() => {
+                      setActiveSamplePreset("daylight");
+                      onUpdateLutSamplePath(null, activeSpace);
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
                   >
-                    <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Bawaan</span>
+                    <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.resetDefault}</span>
                   </button>
                 )}
               </div>
@@ -452,8 +685,7 @@ export function QuickLookModal({
           <div className="flex h-full w-full flex-col items-center justify-center">
             {asset.is_missing ? (
               <p className="text-sm text-[var(--status-warn)]">
-                Berkas video sedang luring. Sambungkan drive sumber untuk
-                memutarnya.
+                {t.videoOfflineMessage}
               </p>
             ) : (
               <video
@@ -471,13 +703,16 @@ export function QuickLookModal({
         )}
 
         {asset.kind === "audio" && (
-          <div className="flex w-full max-w-2xl flex-col gap-5 rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-            <div className="flex items-center justify-between">
+          <div
+            data-testid="audio-quicklook-panel"
+            className="flex w-full max-w-2xl flex-col gap-5 rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
+          >
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   disabled={asset.is_missing}
-                  aria-label={isAudioPlaying ? "Jeda audio" : "Putar audio"}
+                  aria-label={isAudioPlaying ? t.pauseShortAria : t.playShortAria}
                   onClick={() =>
                     audioPlayer.toggleAsset(asset.id, fileUrl, asset.duration_ms)
                   }
@@ -490,9 +725,16 @@ export function QuickLookModal({
                   )}
                 </button>
                 <div>
-                  <p className="text-sm font-medium text-[var(--text-primary)]">
-                    {asset.filename}
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      {asset.filename}
+                    </p>
+                    {bpmText && (
+                      <span className="font-mono-tabular rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-secondary)]">
+                        {bpmText}
+                      </span>
+                    )}
+                  </div>
                   <p className="font-mono-tabular text-xs text-[var(--text-muted)]">
                     {formatDurationMs(
                       audioState.activeAssetId === asset.id
@@ -519,31 +761,37 @@ export function QuickLookModal({
                   onChange={(e) =>
                     audioPlayer.setVolume(Number(e.target.value) / 100)
                   }
-                  aria-label="Volume pemutar audio"
+                  aria-label={t.volumeAria}
                   className="ad-range w-24"
                 />
               </div>
             </div>
 
-            <div className="flex h-28 items-center gap-0.5 rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-rail)] p-3">
+            <div
+              ref={trimWaveRef}
+              className="relative flex h-32 items-center gap-0.5 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-subtle)] bg-[var(--bg-rail)] p-3"
+            >
               {(asset.waveform_peaks ?? Array.from({ length: 96 }, () => 80)).map(
                 (peak, idx) => {
                   const pct = Math.max(12, Math.round((peak / 255) * 100));
-                  const ratio =
+                  const barRatio = idx / 96;
+                  const inTrim =
+                    barRatio >= trimStartRatio && barRatio <= trimEndRatio;
+                  const playRatio =
                     audioState.activeAssetId === asset.id
                       ? audioState.progress
                       : 0;
-                  const lit = idx / 96 <= ratio;
+                  const lit = barRatio <= playRatio && inTrim;
                   return (
                     <button
                       key={idx}
                       type="button"
-                      aria-label={`Lompat ke posisi ${Math.round((idx / 96) * 100)}%`}
+                      aria-label={t.jumpPositionAria(Math.round(barRatio * 100))}
                       onClick={() =>
                         audioPlayer.playAsset(
                           asset.id,
                           fileUrl,
-                          idx / 96,
+                          barRatio,
                           asset.duration_ms
                         )
                       }
@@ -553,15 +801,168 @@ export function QuickLookModal({
                         className="w-full rounded-full"
                         style={{
                           height: `${pct}%`,
+                          opacity: inTrim ? 1 : 0.3,
                           backgroundColor: lit
                             ? "var(--accent-ink)"
-                            : "var(--accent-passive-track)",
+                            : inTrim
+                              ? "var(--accent-secondary)"
+                              : "var(--accent-passive-track)",
                         }}
                       />
                     </button>
                   );
                 }
               )}
+
+              <button
+                type="button"
+                aria-label={`${t.trimInLabel} handle`}
+                onPointerDown={(e) => handleTrimHandlePointerDown("in", e)}
+                style={{ left: `${(trimStartRatio * 100).toFixed(2)}%` }}
+                className="absolute top-1 bottom-1 z-10 w-2 -translate-x-1/2 cursor-ew-resize rounded-full bg-[var(--accent-solid)]"
+              />
+              <button
+                type="button"
+                aria-label={`${t.trimOutLabel} handle`}
+                onPointerDown={(e) => handleTrimHandlePointerDown("out", e)}
+                style={{ left: `${(trimEndRatio * 100).toFixed(2)}%` }}
+                className="absolute top-1 bottom-1 z-10 w-2 -translate-x-1/2 cursor-ew-resize rounded-full bg-[var(--accent-solid)]"
+              />
+            </div>
+
+            <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="audio-trim-in-slider"
+                    className="w-12 shrink-0 text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    {t.trimInLabel}
+                  </label>
+                  <input
+                    id="audio-trim-in-slider"
+                    type="range"
+                    min={0}
+                    max={95}
+                    value={Math.round(trimStartRatio * 100)}
+                    onChange={(e) => {
+                      const next = Number(e.target.value) / 100;
+                      setTrimStartRatio(Math.min(trimEndRatio - 0.04, next));
+                    }}
+                    className="ad-range flex-1"
+                  />
+                  <span
+                    data-testid="trim-in-time"
+                    className="font-mono-tabular w-14 text-right text-xs text-[var(--text-muted)]"
+                  >
+                    {formatDurationMs(trimStartMs)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="audio-trim-out-slider"
+                    className="w-12 shrink-0 text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    {t.trimOutLabel}
+                  </label>
+                  <input
+                    id="audio-trim-out-slider"
+                    type="range"
+                    min={5}
+                    max={100}
+                    value={Math.round(trimEndRatio * 100)}
+                    onChange={(e) => {
+                      const next = Number(e.target.value) / 100;
+                      setTrimEndRatio(Math.max(trimStartRatio + 0.04, next));
+                    }}
+                    className="ad-range flex-1"
+                  />
+                  <span
+                    data-testid="trim-out-time"
+                    className="font-mono-tabular w-14 text-right text-xs text-[var(--text-muted)]"
+                  >
+                    {formatDurationMs(trimEndMs)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={trimLoop}
+                    onClick={() => {
+                      const nextLoop = !trimLoop;
+                      setTrimLoop(nextLoop);
+                      if (nextLoop && !asset.is_missing) {
+                        audioPlayer.setLoopRange([trimStartRatio, trimEndRatio]);
+                        audioPlayer.playAsset(
+                          asset.id,
+                          fileUrl,
+                          trimStartRatio,
+                          asset.duration_ms
+                        );
+                      }
+                    }}
+                    className={[
+                      "inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-xs font-medium transition-colors",
+                      trimLoop
+                        ? "border-[var(--accent-ink)] bg-[var(--accent-subtle)] text-[var(--accent-ink)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-rail)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]",
+                    ].join(" ")}
+                  >
+                    <Repeat size={13} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.trimLoopBtn}</span>
+                  </button>
+
+                  {(trimStartRatio > 0 || trimEndRatio < 1) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrimStartRatio(0);
+                        setTrimEndRatio(1);
+                      }}
+                      className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                    >
+                      <RotateCcw size={12} strokeWidth={1.5} aria-hidden="true" />
+                      <span>{t.trimResetBtn}</span>
+                    </button>
+                  )}
+
+                  <span className="font-mono-tabular text-xs text-[var(--text-muted)]">
+                    {formatDurationMs(trimLenMs)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={asset.is_missing || trimBusy}
+                    onClick={() => void handleCopyTrim()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
+                  >
+                    <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.copyTrimBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    draggable={false}
+                    disabled={asset.is_missing || trimBusy}
+                    onPointerDown={handleDragTrimStart}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onNotify?.(t.toasts.trimDragHint);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-3 text-xs font-medium text-[var(--accent-on-solid)] hover:bg-[var(--accent-solid-hover)] disabled:opacity-40"
+                  >
+                    <Scissors size={13} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.dragTrimBtn}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -574,7 +975,7 @@ export function QuickLookModal({
                   htmlFor="quicklook-font-sample"
                   className="shrink-0 text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  Teks Uji
+                  {t.testTextLabel}
                 </label>
                 <input
                   id="quicklook-font-sample"
@@ -592,12 +993,12 @@ export function QuickLookModal({
                 {copiedFont ? (
                   <>
                     <Check size={14} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Nama Disalin</span>
+                    <span>{t.nameCopiedBtn}</span>
                   </>
                 ) : (
                   <>
                     <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Salin Nama</span>
+                    <span>{t.copyNameBtn}</span>
                   </>
                 )}
               </button>
@@ -618,7 +1019,7 @@ export function QuickLookModal({
                         : `"${asset.font_family ?? ""}", var(--font-ui)`,
                     }}
                   >
-                    {localFontText.trim() || "Judul Kampanye 2026"}
+                    {localFontText.trim() || t.fontSampleDefault}
                   </p>
                 </div>
               ))}
@@ -645,7 +1046,7 @@ export function QuickLookModal({
                 }
                 alt={asset.filename}
                 width={asset.width ?? 720}
-                height={asset.height ?? 480}
+                height={480}
                 draggable={false}
                 className="max-h-full max-w-full object-contain transition-transform"
                 style={{ transform: `scale(${zoom})` }}
@@ -655,7 +1056,7 @@ export function QuickLookModal({
             <div className="flex items-center justify-center gap-2">
               <button
                 type="button"
-                aria-label="Perkecil pratinjau"
+                aria-label={t.zoomOutAria}
                 onClick={() =>
                   setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))
                 }
@@ -672,7 +1073,7 @@ export function QuickLookModal({
               </button>
               <button
                 type="button"
-                aria-label="Perbesar pratinjau"
+                aria-label={t.zoomInAria}
                 onClick={() =>
                   setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))
                 }
@@ -692,7 +1093,7 @@ export function QuickLookModal({
                 ].join(" ")}
               >
                 <Grid size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span>Papan Catur</span>
+                <span>{t.checkerboardBtn}</span>
               </button>
             </div>
           </div>

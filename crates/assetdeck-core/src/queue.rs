@@ -2,12 +2,13 @@ use crate::audio::analyze_audio_file;
 use crate::cache::CacheStore;
 use crate::db::Database;
 use crate::font::extract_font_metadata;
-use crate::lut::{generate_lut_thumbnail, LutSampleCache};
-use crate::models::{Asset, AssetKind, AssetMediaPatch, IndexStatus};
+use crate::lut::{generate_lut_thumbnail, LutSampleBank};
+use crate::models::{Asset, AssetKind, AssetMediaPatch, IndexStatus, LutSpace};
 use crate::raw_psd::generate_raw_psd_thumbnail;
 use crate::settings::FfmpegStatus;
 use crate::thumb::{generate_thumbnail_for_asset, DEFAULT_THUMB_MAX_DIM};
 use crate::video::extract_video_media;
+use crate::xmp::generate_xmp_thumbnail;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
@@ -19,7 +20,7 @@ pub const MAX_FFMPEG_CONCURRENT: usize = 2;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IndexProgressEvent {
-    pub state: String, // "idle" | "scanning" | "extracting"
+    pub state: String,
     pub scanned: usize,
     pub processed: usize,
     pub total: usize,
@@ -93,7 +94,10 @@ impl QueueState {
             self.current_folder = Some(lbl);
         }
         for &id in ids {
-            if self.in_flight.contains(&id) || self.in_high.contains(&id) || self.in_low.contains(&id) {
+            if self.in_flight.contains(&id)
+                || self.in_high.contains(&id)
+                || self.in_low.contains(&id)
+            {
                 continue;
             }
             self.in_low.insert(id);
@@ -102,7 +106,6 @@ impl QueueState {
         }
     }
 
-    /// Promotes visible viewport IDs ahead of background scan work (deduplicated).
     fn prioritize_viewport(&mut self, ids: &[i64]) {
         for &id in ids.iter().rev() {
             if self.in_flight.contains(&id) || self.in_high.contains(&id) {
@@ -180,7 +183,7 @@ impl MediaWorkerQueue {
         db: Database,
         cache: CacheStore,
         ffmpeg_status: Arc<RwLock<FfmpegStatus>>,
-        lut_sample: Arc<RwLock<LutSampleCache>>,
+        lut_samples: Arc<RwLock<LutSampleBank>>,
         listener: Arc<dyn QueueListener>,
         worker_count_override: Option<usize>,
     ) -> Self {
@@ -200,7 +203,7 @@ impl MediaWorkerQueue {
             let db_c = db.clone();
             let cache_c = cache.clone();
             let ff_c = Arc::clone(&ffmpeg_status);
-            let lut_c = Arc::clone(&lut_sample);
+            let lut_c = Arc::clone(&lut_samples);
             let sem_c = Arc::clone(&ffmpeg_sem);
             let lis_c = Arc::clone(&listener);
 
@@ -278,7 +281,7 @@ fn worker_loop(
     db: Database,
     cache: CacheStore,
     ffmpeg_status: Arc<RwLock<FfmpegStatus>>,
-    lut_sample: Arc<RwLock<LutSampleCache>>,
+    lut_samples: Arc<RwLock<LutSampleBank>>,
     ffmpeg_sem: Arc<Semaphore>,
     listener: Arc<dyn QueueListener>,
 ) {
@@ -302,7 +305,7 @@ fn worker_loop(
             &db,
             &cache,
             &ffmpeg_status,
-            &lut_sample,
+            &lut_samples,
             &ffmpeg_sem,
         );
 
@@ -323,7 +326,7 @@ fn process_single_asset(
     db: &Database,
     cache: &CacheStore,
     ffmpeg_status: &Arc<RwLock<FfmpegStatus>>,
-    lut_sample: &Arc<RwLock<LutSampleCache>>,
+    lut_samples: &Arc<RwLock<LutSampleBank>>,
     ffmpeg_sem: &Arc<Semaphore>,
 ) -> bool {
     let Ok(Some(asset)) = db.get_asset_by_id(asset_id) else {
@@ -338,7 +341,7 @@ fn process_single_asset(
         return false;
     }
 
-    let patch = extract_for_asset(&asset, path, cache, ffmpeg_status, lut_sample, ffmpeg_sem);
+    let patch = extract_for_asset(&asset, path, cache, ffmpeg_status, lut_samples, ffmpeg_sem);
     db.update_asset_media(asset.id, &patch).is_ok()
 }
 
@@ -347,7 +350,7 @@ fn extract_for_asset(
     path: &Path,
     cache: &CacheStore,
     ffmpeg_status: &Arc<RwLock<FfmpegStatus>>,
-    lut_sample: &Arc<RwLock<LutSampleCache>>,
+    lut_samples: &Arc<RwLock<LutSampleBank>>,
     ffmpeg_sem: &Arc<Semaphore>,
 ) -> AssetMediaPatch {
     let key = CacheStore::compute_key(&asset.path, asset.size_bytes, asset.mtime_ms);
@@ -359,6 +362,7 @@ fn extract_for_asset(
                 Ok(res) => AssetMediaPatch {
                     width: Some(res.width),
                     height: Some(res.height),
+                    has_alpha: Some(res.has_alpha),
                     dominant_hex: res.dominant_hex,
                     thumb_key: Some(res.thumb_key),
                     colors: res.colors,
@@ -370,15 +374,28 @@ fn extract_for_asset(
             }
         }
         AssetKind::Audio => match analyze_audio_file(path) {
-            Ok(info) => AssetMediaPatch {
-                duration_ms: Some(info.duration_ms),
-                sample_rate: Some(info.sample_rate),
-                channels: Some(info.channels),
-                waveform_peaks: Some(info.waveform_peaks),
-                index_status: Some(IndexStatus::Ready),
-                error_msg: None,
-                ..Default::default()
-            },
+            Ok(info) => {
+                let mut auto_tags = Vec::new();
+                let lower_rel = asset.rel_path.to_ascii_lowercase();
+                if !lower_rel.contains("ambience") && !lower_rel.contains("ambient") {
+                    if info.duration_ms < 15_000 {
+                        auto_tags.push("sfx".to_string());
+                    } else {
+                        auto_tags.push("bgm".to_string());
+                    }
+                }
+                AssetMediaPatch {
+                    duration_ms: Some(info.duration_ms),
+                    sample_rate: Some(info.sample_rate),
+                    channels: Some(info.channels),
+                    audio_bpm: info.bpm,
+                    waveform_peaks: Some(info.waveform_peaks),
+                    auto_tags,
+                    index_status: Some(IndexStatus::Ready),
+                    error_msg: None,
+                    ..Default::default()
+                }
+            }
             Err(e) => error_patch(e.to_string()),
         },
         AssetKind::Video => {
@@ -399,6 +416,7 @@ fn extract_for_asset(
                     width: v.width,
                     height: v.height,
                     duration_ms: v.duration_ms,
+                    has_alpha: Some(v.has_alpha),
                     dominant_hex: v.dominant_hex,
                     thumb_key: v.thumb_key,
                     sprite_frames: Some(v.sprite_frames),
@@ -411,23 +429,56 @@ fn extract_for_asset(
             }
         }
         AssetKind::Lut => {
-            let sample = lut_sample
+            let bank = lut_samples
                 .read()
-                .expect("lut sample lock poisoned")
+                .expect("lut samples lock poisoned")
                 .clone();
+            let forced_space = asset
+                .lut_space
+                .as_deref()
+                .and_then(LutSpace::from_str_opt);
             match generate_lut_thumbnail(
+                path,
+                &asset.path,
+                &asset.rel_path,
+                asset.size_bytes,
+                asset.mtime_ms,
+                forced_space,
+                cache,
+                &bank,
+            ) {
+                Ok(res) => AssetMediaPatch {
+                    lut_size: Some(res.lut_size),
+                    lut_space: Some(res.lut_space.as_str().to_string()),
+                    dominant_hex: res.dominant_hex,
+                    thumb_key: Some(res.thumb_key),
+                    colors: res.colors,
+                    auto_tags: vec![res.lut_space.tag_name().to_string()],
+                    index_status: Some(IndexStatus::Ready),
+                    error_msg: None,
+                    ..Default::default()
+                },
+                Err(e) => error_patch(e.to_string()),
+            }
+        }
+        AssetKind::Preset => {
+            let bank = lut_samples
+                .read()
+                .expect("lut samples lock poisoned")
+                .clone();
+            match generate_xmp_thumbnail(
                 path,
                 &asset.path,
                 asset.size_bytes,
                 asset.mtime_ms,
                 cache,
-                &sample,
+                &bank,
             ) {
                 Ok(res) => AssetMediaPatch {
-                    lut_size: Some(res.lut_size),
                     dominant_hex: res.dominant_hex,
                     thumb_key: Some(res.thumb_key),
                     colors: res.colors,
+                    auto_tags: vec!["preset-xmp".to_string()],
                     index_status: Some(IndexStatus::Ready),
                     error_msg: None,
                     ..Default::default()
@@ -457,7 +508,6 @@ fn extract_for_asset(
                     error_msg: None,
                     ..Default::default()
                 },
-                // Graceful fallback: PSD without Maximize Compatibility or RAW without JPEG preview
                 Ok(None) => AssetMediaPatch {
                     index_status: Some(IndexStatus::Ready),
                     error_msg: None,
@@ -480,8 +530,8 @@ fn error_patch(msg: String) -> AssetMediaPatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lut::load_or_build_sample_cache;
     use crate::scanner::scan_watched_folder;
+    use crate::settings::AppSettings;
     use image::RgbaImage;
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -523,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn worker_queue_extracts_images_and_svg_and_emits_idle() {
+    fn worker_queue_extracts_images_svg_and_xmp_preset_and_emits_idle() {
         let dir = TempDir::new().unwrap();
         let src = dir.path().join("Media");
         fs::create_dir_all(&src).unwrap();
@@ -535,13 +585,18 @@ mod tests {
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="#0F766E"/></svg>"##,
         )
         .unwrap();
+        fs::write(
+            src.join("warm.xmp"),
+            r#"<x:xmpmeta><rdf:RDF><rdf:Description crs:Exposure2012="+0.3" crs:Contrast2012="+15"/></rdf:RDF></x:xmpmeta>"#,
+        )
+        .unwrap();
 
         let db = Database::open(dir.path().join("q.db")).unwrap();
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
         let folder = db.add_watched_folder(src.to_str().unwrap(), None).unwrap();
         scan_watched_folder(&db, folder.id).unwrap();
         let pending = db.list_pending_asset_ids(Some(folder.id)).unwrap();
-        assert_eq!(pending.len(), 2);
+        assert_eq!(pending.len(), 3);
 
         let updated = Arc::new(AtomicUsize::new(0));
         let reached_idle = Arc::new(Mutex::new(false));
@@ -550,12 +605,12 @@ mod tests {
             reached_idle: Arc::clone(&reached_idle),
         });
 
-        let sample = load_or_build_sample_cache(cache.root(), None).unwrap();
+        let bank = LutSampleBank::build(&AppSettings::default()).unwrap();
         let queue = MediaWorkerQueue::start(
             db.clone(),
             cache.clone(),
             Arc::new(RwLock::new(FfmpegStatus::default())),
-            Arc::new(RwLock::new(sample)),
+            Arc::new(RwLock::new(bank)),
             listener,
             Some(2),
         );
@@ -563,14 +618,14 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
-            if *reached_idle.lock().unwrap() && updated.load(Ordering::SeqCst) >= 2 {
+            if *reached_idle.lock().unwrap() && updated.load(Ordering::SeqCst) >= 3 {
                 break;
             }
             thread::sleep(Duration::from_millis(20));
         }
 
         queue.shutdown();
-        assert_eq!(updated.load(Ordering::SeqCst), 2);
+        assert_eq!(updated.load(Ordering::SeqCst), 3);
         assert!(*reached_idle.lock().unwrap());
 
         for id in pending {

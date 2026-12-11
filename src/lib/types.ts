@@ -6,9 +6,18 @@ export type AssetKind =
   | "audio"
   | "video"
   | "lut"
+  | "preset"
   | "font";
 
 export type IndexStatus = "pending" | "ready" | "error";
+
+export type LutSpace = "log" | "rec709";
+
+export type LutSamplePreset = "daylight" | "dusk" | "custom";
+
+export type AppLanguage = "id" | "en";
+
+export type FfmpegSource = "custom" | "local_bin" | "path";
 
 export type TagMatchMode = "and" | "or";
 
@@ -83,6 +92,11 @@ export interface Asset {
   font_family: string | null;
   font_style: string | null;
   lut_size: number | null;
+  lut_space: LutSpace | null;
+  pack_name: string | null;
+  audio_bpm: number | null;
+  content_hash: string | null;
+  has_alpha: boolean;
   dominant_hex: string | null;
   thumb_key: string | null;
   sprite_frames: number;
@@ -167,6 +181,8 @@ export interface SearchQuery {
   orientation?: OrientationFilter | null;
   missing_filter?: MissingFilter;
   folder_id?: number | null;
+  rel_path_prefix?: string | null;
+  pack_name?: string | null;
   sort_by?: SortBy;
   offset?: number;
   limit?: number | null;
@@ -224,10 +240,15 @@ export interface PurgeResult {
 
 export interface AppSettings {
   theme: ThemeMode;
+  language: AppLanguage;
   ffmpeg_path: string | null;
   lut_sample_path: string | null;
+  lut_sample_preset: LutSamplePreset;
+  lut_sample_rec709_path: string | null;
+  lut_sample_log_path: string | null;
   hover_audio: boolean;
   cache_limit_mb: number;
+  onboarding_dismissed: boolean;
 }
 
 export interface FfmpegStatus {
@@ -235,11 +256,144 @@ export interface FfmpegStatus {
   ffmpeg_path: string | null;
   ffprobe_path: string | null;
   version: string | null;
+  source: FfmpegSource | null;
 }
 
 export interface AppSettingsResponse {
   settings: AppSettings;
   ffmpeg_status: FfmpegStatus;
+}
+
+export interface ScaffoldResult {
+  root_path: string;
+  folder: WatchedFolder;
+  created_dirs: string[];
+}
+
+export type CategoryBranchKey =
+  | "audio"
+  | "video"
+  | "lut_preset"
+  | "font"
+  | "image_design";
+
+export interface CategorySubfolder {
+  name: string;
+  rel_path_prefix: string;
+  asset_count: number;
+}
+
+export interface CategoryBranch {
+  key: CategoryBranchKey;
+  kinds: AssetKind[];
+  asset_count: number;
+  subfolders: CategorySubfolder[];
+}
+
+export interface PackSummary {
+  name: string;
+  asset_count: number;
+}
+
+export interface CategoryTree {
+  branches: CategoryBranch[];
+  packs: PackSummary[];
+}
+
+export type OrganizeMode = "copy" | "move";
+
+export interface OrganizePlanRequest {
+  source_dir: string;
+  target_root: string;
+  mode: OrganizeMode;
+  standardize_names: boolean;
+}
+
+export interface OrganizePlanItem {
+  source_path: string;
+  target_path: string;
+  target_subfolder: string;
+  new_filename: string;
+  kind: AssetKind;
+  classification: string;
+  size_bytes: number;
+  pack_name: string | null;
+  collision_renamed: boolean;
+}
+
+export interface OrganizePlan {
+  source_dir: string;
+  target_root: string;
+  mode: OrganizeMode;
+  standardize_names: boolean;
+  items: OrganizePlanItem[];
+  total_files: number;
+  total_bytes: number;
+  skipped_unsupported: number;
+}
+
+export interface OrganizeExecuteRequest {
+  source_dir: string;
+  target_root: string;
+  mode: OrganizeMode;
+  standardize_names: boolean;
+  items: OrganizePlanItem[];
+}
+
+export interface OrganizeExecutionResult {
+  batch_id: string;
+  mode: OrganizeMode;
+  succeeded: number;
+  failed: number;
+  errors: string[];
+  target_folder_id: number | null;
+}
+
+export interface UndoBatchSummary {
+  batch_id: string;
+  created_at: number;
+  mode: OrganizeMode;
+  source_dir: string;
+  target_root: string;
+  item_count: number;
+  reverted: boolean;
+}
+
+export interface UndoExecutionResult {
+  batch_id: string;
+  reverted_count: number;
+  failed_count: number;
+  errors: string[];
+}
+
+export interface AudioTrimResult {
+  path: string;
+  duration_ms: number;
+  sample_rate: number;
+  channels: number;
+  size_bytes: number;
+}
+
+export interface DuplicateGroup {
+  content_hash: string;
+  size_bytes: number;
+  reclaimable_bytes: number;
+  assets: Asset[];
+}
+
+export interface DuplicateReport {
+  groups: DuplicateGroup[];
+  total_groups: number;
+  total_duplicate_files: number;
+  total_reclaimable_bytes: number;
+  hashed_files: number;
+}
+
+export interface TrashDuplicatesResult {
+  trashed_count: number;
+  freed_bytes: number;
+  skipped_ids: number[];
+  errors: string[];
 }
 
 export interface IndexProgressEvent {
@@ -265,6 +419,13 @@ export type ExternalDropEvent =
   | { type: "drop"; paths: string[] }
   | { type: "leave" };
 
-export type KindTabId = "all" | "audio" | "video" | "lut" | "font" | "visual";
+export type KindTabId =
+  | "all"
+  | "audio"
+  | "video"
+  | "lut"
+  | "preset"
+  | "font"
+  | "visual";
 
 export type LibraryScope = "all" | "untagged" | "favorites" | "missing";

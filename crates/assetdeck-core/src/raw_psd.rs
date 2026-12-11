@@ -70,6 +70,7 @@ pub fn generate_raw_psd_thumbnail(
         thumb_key: thumb_key.to_string(),
         width: orig_w,
         height: orig_h,
+        has_alpha: false,
         dominant_hex,
         colors,
     }))
@@ -165,10 +166,38 @@ fn extract_tiff_embedded_jpeg<R: Read + Seek>(
 
             match tag {
                 0x0103 => compression = Some(val_u16),
-                0x0201 => jpeg_off = Some(val_u32 as u64),
-                0x0202 => jpeg_len = Some(val_u32 as u64),
-                0x0111 if count == 1 => strip_off = Some(val_u32 as u64),
-                0x0117 if count == 1 => strip_len = Some(val_u32 as u64),
+                0x0201 => {
+                    let v = if field_type == 3 && count == 1 {
+                        val_u16 as u64
+                    } else {
+                        val_u32 as u64
+                    };
+                    jpeg_off = Some(v);
+                }
+                0x0202 => {
+                    let v = if field_type == 3 && count == 1 {
+                        val_u16 as u64
+                    } else {
+                        val_u32 as u64
+                    };
+                    jpeg_len = Some(v);
+                }
+                0x0111 if count == 1 => {
+                    let v = if field_type == 3 {
+                        val_u16 as u64
+                    } else {
+                        val_u32 as u64
+                    };
+                    strip_off = Some(v);
+                }
+                0x0117 if count == 1 => {
+                    let v = if field_type == 3 {
+                        val_u16 as u64
+                    } else {
+                        val_u32 as u64
+                    };
+                    strip_len = Some(v);
+                }
                 0x8769 => {
                     let off = val_u32 as u64;
                     if off > 0 && off < file_len {
@@ -177,13 +206,17 @@ fn extract_tiff_embedded_jpeg<R: Read + Seek>(
                 }
                 0x014A => {
                     if count == 1 {
-                        let off = val_u32 as u64;
+                        let off = if field_type == 3 {
+                            val_u16 as u64
+                        } else {
+                            val_u32 as u64
+                        };
                         if off > 0 && off < file_len {
                             queue.push_back(off);
                         }
                     } else if field_type == 4 || field_type == 13 {
                         let list_off = val_u32 as u64;
-                        let n = (count as usize).min(16);
+                        let n = (count as usize).min(24);
                         if let Some(end) = list_off.checked_add((n * 4) as u64) {
                             if end <= file_len {
                                 let mut sub_buf = vec![0u8; n * 4];
@@ -610,5 +643,65 @@ mod tests {
         fs::write(&corrupt, b"II*\x00\xFF\xFF\xFF\xFFgarbage").unwrap();
         assert_eq!(extract_embedded_jpeg(&corrupt, "arw").unwrap(), None);
         assert_eq!(extract_embedded_jpeg(&corrupt, "psd").unwrap(), None);
+    }
+
+    #[test]
+    fn motorola_big_endian_subifd_selects_largest_valid_jpeg() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("DSC_NEF.nef");
+        let small_jpeg = make_real_jpeg(30, 30, 30);
+        let large_img = RgbImage::from_pixel(160, 120, Rgb([64, 88, 129]));
+        let mut large_jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut large_jpeg, 90)
+            .encode(large_img.as_raw(), 160, 120, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        assert!(large_jpeg.len() > small_jpeg.len());
+
+        // Header (8) + IFD0 (2 + 3*12 + 4 = 42 -> off 50) + SubIFD (2 + 2*12 + 4 = 30 -> off 80)
+        let subifd_off: u32 = 50;
+        let small_off: u32 = 80;
+        let large_off: u32 = small_off + small_jpeg.len() as u32;
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"MM");
+        buf.extend_from_slice(&42u16.to_be_bytes());
+        buf.extend_from_slice(&8u32.to_be_bytes());
+
+        // IFD0: small JPEG + SubIFD pointer (0x014A)
+        buf.extend_from_slice(&3u16.to_be_bytes());
+        buf.extend_from_slice(&0x014Au16.to_be_bytes());
+        buf.extend_from_slice(&4u16.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes());
+        buf.extend_from_slice(&subifd_off.to_be_bytes());
+        buf.extend_from_slice(&0x0201u16.to_be_bytes());
+        buf.extend_from_slice(&4u16.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes());
+        buf.extend_from_slice(&small_off.to_be_bytes());
+        buf.extend_from_slice(&0x0202u16.to_be_bytes());
+        buf.extend_from_slice(&4u16.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes());
+        buf.extend_from_slice(&(small_jpeg.len() as u32).to_be_bytes());
+        buf.extend_from_slice(&0u32.to_be_bytes());
+        assert_eq!(buf.len() as u32, subifd_off);
+
+        // SubIFD: larger JPEG
+        buf.extend_from_slice(&2u16.to_be_bytes());
+        buf.extend_from_slice(&0x0201u16.to_be_bytes());
+        buf.extend_from_slice(&4u16.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes());
+        buf.extend_from_slice(&large_off.to_be_bytes());
+        buf.extend_from_slice(&0x0202u16.to_be_bytes());
+        buf.extend_from_slice(&4u16.to_be_bytes());
+        buf.extend_from_slice(&1u32.to_be_bytes());
+        buf.extend_from_slice(&(large_jpeg.len() as u32).to_be_bytes());
+        buf.extend_from_slice(&0u32.to_be_bytes());
+        assert_eq!(buf.len() as u32, small_off);
+
+        buf.extend_from_slice(&small_jpeg);
+        buf.extend_from_slice(&large_jpeg);
+        fs::write(&path, &buf).unwrap();
+
+        let extracted = extract_embedded_jpeg(&path, "nef").unwrap().unwrap();
+        assert_eq!(extracted, large_jpeg);
     }
 }

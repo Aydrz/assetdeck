@@ -1,19 +1,24 @@
-use crate::cache::{write_bytes_atomic, CacheStore};
+use crate::cache::CacheStore;
 use crate::color::extract_dominant_colors;
-use crate::models::AssetColor;
+use crate::models::{AssetColor, LutSpace};
+use crate::settings::AppSettings;
 use crate::thumb::encode_webp;
 use crate::{CoreError, CoreResult};
 use image::codecs::jpeg::JpegEncoder;
-use image::{imageops::FilterType, DynamicImage, Rgb, RgbImage};
+use image::{imageops::FilterType, DynamicImage, RgbImage};
 use rayon::prelude::*;
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 use std::sync::Arc;
 
 pub const LUT_THUMB_MAX_DIM: u32 = 360;
 pub const LUT_PREVIEW_MAX_DIM: u32 = 720;
 const MAX_CUBE_SIZE: usize = 65;
+
+const SAMPLE_DAYLIGHT_REC709: &[u8] = include_bytes!("../assets/sample_rec709.jpg");
+const SAMPLE_DAYLIGHT_LOG: &[u8] = include_bytes!("../assets/sample_log.jpg");
+const SAMPLE_DUSK_REC709: &[u8] = include_bytes!("../assets/sample_dusk_rec709.jpg");
+const SAMPLE_DUSK_LOG: &[u8] = include_bytes!("../assets/sample_dusk_log.jpg");
 
 #[derive(Debug, Clone)]
 pub struct CubeLut {
@@ -41,15 +46,80 @@ pub struct LutSampleCache {
 }
 
 #[derive(Debug, Clone)]
+pub struct LutSampleBank {
+    pub active_preset: String,
+    pub daylight_rec709: LutSampleCache,
+    pub daylight_log: LutSampleCache,
+    pub dusk_rec709: LutSampleCache,
+    pub dusk_log: LutSampleCache,
+    pub custom_rec709: Option<LutSampleCache>,
+    pub custom_log: Option<LutSampleCache>,
+}
+
+impl LutSampleBank {
+    pub fn build(settings: &AppSettings) -> CoreResult<Self> {
+        let daylight_rec709 = build_sample_from_bytes(SAMPLE_DAYLIGHT_REC709)?;
+        let daylight_log = build_sample_from_bytes(SAMPLE_DAYLIGHT_LOG)?;
+        let dusk_rec709 = build_sample_from_bytes(SAMPLE_DUSK_REC709)?;
+        let dusk_log = build_sample_from_bytes(SAMPLE_DUSK_LOG)?;
+
+        let custom_rec709 = settings
+            .lut_sample_rec709_path
+            .as_deref()
+            .or(settings.lut_sample_path.as_deref())
+            .and_then(|p| build_sample_from_path(p).ok());
+
+        let custom_log = settings
+            .lut_sample_log_path
+            .as_deref()
+            .and_then(|p| build_sample_from_path(p).ok());
+
+        let active_preset = match settings.lut_sample_preset.as_str() {
+            "dusk" => "dusk".to_string(),
+            "custom" => "custom".to_string(),
+            _ => "daylight".to_string(),
+        };
+
+        Ok(Self {
+            active_preset,
+            daylight_rec709,
+            daylight_log,
+            dusk_rec709,
+            dusk_log,
+            custom_rec709,
+            custom_log,
+        })
+    }
+
+    pub fn resolve(&self, space: LutSpace, preset_override: Option<&str>) -> &LutSampleCache {
+        let preset = preset_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(self.active_preset.as_str());
+
+        match (preset.to_ascii_lowercase().as_str(), space) {
+            ("dusk", LutSpace::Log) => &self.dusk_log,
+            ("dusk", LutSpace::Rec709) => &self.dusk_rec709,
+            ("custom", LutSpace::Log) => self.custom_log.as_ref().unwrap_or(&self.daylight_log),
+            ("custom", LutSpace::Rec709) => {
+                self.custom_rec709.as_ref().unwrap_or(&self.daylight_rec709)
+            }
+            (_, LutSpace::Log) => &self.daylight_log,
+            (_, LutSpace::Rec709) => &self.daylight_rec709,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct LutThumbResult {
     pub thumb_key: String,
     pub lut_size: i64,
+    pub lut_space: LutSpace,
     pub dominant_hex: Option<String>,
     pub colors: Vec<AssetColor>,
 }
 
 impl CubeLut {
-    /// Trilinear 3D lookup with domain normalization and output clamping.
     #[inline]
     pub fn sample_trilinear(&self, rgb: [f32; 3]) -> [f32; 3] {
         let n = self.size;
@@ -117,6 +187,157 @@ impl CubeLut {
     }
 }
 
+/// 2-layer LUT input color-space classifier:
+/// Layer 1 checks filename, relative path, and `.cube` TITLE keywords.
+/// Layer 2 evaluates neutral gray contrast expansion and desaturated chroma gain when Layer 1 is ambiguous.
+pub fn classify_lut_space(
+    path: &Path,
+    rel_path: &str,
+    title: Option<&str>,
+    lut: &CubeLut,
+) -> LutSpace {
+    let fname = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let combined = format!(
+        "{} {} {}",
+        fname.to_ascii_lowercase(),
+        rel_path.to_ascii_lowercase(),
+        title.unwrap_or_default().to_ascii_lowercase()
+    );
+
+    let log_markers = [
+        "slog3",
+        "slog2",
+        "slog",
+        "s-log",
+        "s_log",
+        "clog3",
+        "clog2",
+        "clog",
+        "c-log",
+        "c_log",
+        "vlog",
+        "v-log",
+        "v_log",
+        "flog2",
+        "flog",
+        "f-log",
+        "dlog-m",
+        "dlog",
+        "d-log",
+        "logc4",
+        "logc3",
+        "logc",
+        "nlog",
+        "n-log",
+        "apple-log",
+        "applelog",
+        "apple log",
+        "bmdfilm",
+        "bmd",
+        "redlog",
+        "ipp2",
+        "to709",
+        "to_709",
+        "to-709",
+        "log2rec",
+        "log2709",
+        "log_to_709",
+        "log-to-709",
+        "lut log",
+        "lut-log",
+        "lut_log",
+    ];
+    let rec709_markers = [
+        "rec709",
+        "rec.709",
+        "rec_709",
+        "rec-709",
+        "lut rec709",
+        "lut-rec709",
+        "lut_rec709",
+        "lut-709",
+        "srgb",
+        "standard709",
+    ];
+
+    let has_log_marker = log_markers.iter().any(|m| combined.contains(m));
+    let has_rec_marker = rec709_markers.iter().any(|m| combined.contains(m));
+
+    // A name like "SLog3_to_Rec709.cube" converts FROM Log TO Rec.709, so its input space is Log.
+    if has_log_marker {
+        return LutSpace::Log;
+    }
+    if has_rec_marker {
+        return LutSpace::Rec709;
+    }
+
+    // Check standalone token "709" or "log" bounded by non-alphanumeric separators.
+    let tokens: Vec<&str> = combined
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.contains(&"log") {
+        return LutSpace::Log;
+    }
+    if tokens.contains(&"709") {
+        return LutSpace::Rec709;
+    }
+
+    classify_lut_space_math(lut)
+}
+
+fn classify_lut_space_math(lut: &CubeLut) -> LutSpace {
+    let luma = |rgb: [f32; 3]| -> f32 { 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] };
+
+    let l_15 = luma(lut.sample_trilinear([0.15, 0.15, 0.15]));
+    let l_35 = luma(lut.sample_trilinear([0.35, 0.35, 0.35]));
+    let l_55 = luma(lut.sample_trilinear([0.55, 0.55, 0.55]));
+    let l_75 = luma(lut.sample_trilinear([0.75, 0.75, 0.75]));
+
+    let mid_slope = (l_55 - l_35) / 0.20;
+    let shadow_drop = 0.15 - l_15;
+    let highlight_lift = l_75 - 0.75;
+
+    let probes: [[f32; 3]; 3] = [
+        [0.52, 0.44, 0.40],
+        [0.42, 0.50, 0.44],
+        [0.40, 0.44, 0.52],
+    ];
+    let chroma = |c: [f32; 3]| -> f32 {
+        c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+    };
+    let mut gain_sum = 0.0f32;
+    for p in probes {
+        let in_c = chroma(p).max(1e-4);
+        let out_c = chroma(lut.sample_trilinear(p));
+        gain_sum += out_c / in_c;
+    }
+    let avg_chroma_gain = gain_sum / probes.len() as f32;
+
+    let mut score = 0u8;
+    if mid_slope > 1.38 {
+        score += 1;
+    }
+    if shadow_drop > 0.07 {
+        score += 1;
+    }
+    if highlight_lift > 0.08 {
+        score += 1;
+    }
+    if avg_chroma_gain > 1.35 {
+        score += 1;
+    }
+
+    if score >= 2 && (avg_chroma_gain > 1.25 || shadow_drop > 0.06) {
+        LutSpace::Log
+    } else {
+        LutSpace::Rec709
+    }
+}
+
 pub fn parse_cube_file(path: &Path) -> CoreResult<CubeLut> {
     let raw = fs::read_to_string(path)
         .map_err(|e| CoreError::InvalidInput(format!("failed to read .cube file: {e}")))?;
@@ -177,7 +398,6 @@ pub fn parse_cube_str(content: &str) -> CoreResult<CubeLut> {
             .map(|c| c.is_ascii_alphabetic())
             .unwrap_or(false)
         {
-            // Ignore unknown metadata headers cleanly (e.g. LUT_3D_INPUT_RANGE).
             continue;
         }
 
@@ -234,94 +454,19 @@ fn parse_triplet(s: &str) -> CoreResult<[f32; 3]> {
     ])
 }
 
-/// Generates an offline calibration sample with dusk sky, foliage, studio patches, and grey ramp.
-pub fn generate_default_calibration_sample(width: u32, height: u32) -> RgbImage {
-    let mut img = RgbImage::new(width, height);
-    let wf = width.max(1) as f32;
-    let hf = height.max(1) as f32;
-
-    let swatches: [[u8; 3]; 6] = [
-        [214, 165, 134],
-        [135, 91, 68],
-        [78, 128, 86],
-        [64, 88, 129],
-        [212, 134, 62],
-        [192, 64, 64],
-    ];
-
-    for (x, y, px) in img.enumerate_pixels_mut() {
-        let u = x as f32 / wf;
-        let v = y as f32 / hf;
-
-        let (mut r, mut g, mut b) = if v < 0.58 {
-            let t = v / 0.58;
-            let sun_dx = u - 0.72;
-            let sun_dy = v - 0.30;
-            let sun = (-(sun_dx * sun_dx * 12.0 + sun_dy * sun_dy * 18.0)).exp();
-            let sky_r = 26.0 + 178.0 * t + 95.0 * sun;
-            let sky_g = 48.0 + 132.0 * t + 65.0 * sun;
-            let sky_b = 98.0 + 78.0 * (1.0 - t * 0.45) + 25.0 * sun;
-            (sky_r, sky_g, sky_b)
-        } else {
-            let t = (v - 0.58) / 0.42;
-            let gr_r = 44.0 + 36.0 * u * (1.0 - t * 0.4);
-            let gr_g = 76.0 + 48.0 * (1.0 - t * 0.55) + 18.0 * (u * 6.0).sin().abs();
-            let gr_b = 52.0 + 28.0 * (1.0 - t * 0.3);
-            (gr_r, gr_g, gr_b)
-        };
-
-        if v >= 0.74 && v <= 0.88 && u >= 0.06 && u <= 0.94 {
-            let local_u = (u - 0.06) / 0.88;
-            let idx = ((local_u * 6.0).floor() as usize).min(5);
-            let cell_u = (local_u * 6.0).fract();
-            if cell_u > 0.06 && cell_u < 0.94 {
-                let sw = swatches[idx];
-                r = sw[0] as f32;
-                g = sw[1] as f32;
-                b = sw[2] as f32;
-            }
-        }
-
-        if v >= 0.91 && v <= 0.96 && u >= 0.06 && u <= 0.94 {
-            let lum = (0.05 + 0.90 * ((u - 0.06) / 0.88)) * 255.0;
-            r = lum;
-            g = lum;
-            b = lum;
-        }
-
-        *px = Rgb([
-            r.clamp(0.0, 255.0) as u8,
-            g.clamp(0.0, 255.0) as u8,
-            b.clamp(0.0, 255.0) as u8,
-        ]);
+pub fn build_sample_from_path(custom_path: &str) -> CoreResult<LutSampleCache> {
+    let trimmed = custom_path.trim();
+    if trimmed.is_empty() || !Path::new(trimmed).is_file() {
+        return Err(CoreError::NotFound(format!("sample photo not found: {trimmed}")));
     }
-
-    img
+    let bytes = fs::read(trimmed)?;
+    build_sample_from_bytes(&bytes)
 }
 
-/// Loads either the user's custom sample photo or the cached synthetic calibration sample,
-/// returning pre-scaled 360px/720px RGB buffers and 720px JPEG for instant LUT rendering.
-pub fn load_or_build_sample_cache(
-    cache_root: &Path,
-    custom_sample_path: Option<&str>,
-) -> CoreResult<LutSampleCache> {
-    let (base_img, sample_hash) = if let Some(custom) = custom_sample_path
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && Path::new(s).is_file())
-    {
-        match fs::read(custom).and_then(|bytes| {
-            let hash = blake3::hash(&bytes).to_hex().to_string();
-            image::load_from_memory(&bytes)
-                .map(|img| (img, hash))
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-        }) {
-            Ok(pair) => pair,
-            Err(_) => load_default_sample_image(cache_root)?,
-        }
-    } else {
-        load_default_sample_image(cache_root)?
-    };
-
+pub fn build_sample_from_bytes(bytes: &[u8]) -> CoreResult<LutSampleCache> {
+    let sample_hash = blake3::hash(bytes).to_hex().to_string();
+    let base_img = image::load_from_memory(bytes)
+        .map_err(|e| CoreError::Image(format!("failed to decode sample image: {e}")))?;
     let preview_img = resize_to_rgb(&base_img, LUT_PREVIEW_MAX_DIM);
     let thumb_img = resize_to_rgb(&base_img, LUT_THUMB_MAX_DIM);
     let preview_jpeg = encode_jpeg_rgb(&preview_img, 88)?;
@@ -342,26 +487,20 @@ pub fn load_or_build_sample_cache(
     })
 }
 
-fn load_default_sample_image(cache_root: &Path) -> CoreResult<(DynamicImage, String)> {
-    let default_path = cache_root.join("default_lut_sample.png");
-    if default_path.is_file() {
-        if let Ok(bytes) = fs::read(&default_path) {
-            if let Ok(img) = image::load_from_memory(&bytes) {
-                let hash = blake3::hash(&bytes).to_hex().to_string();
-                return Ok((img, hash));
-            }
+/// Loads either a custom sample photo path or the embedded real daylight Rec.709 photograph.
+pub fn load_or_build_sample_cache(
+    _cache_root: &Path,
+    custom_sample_path: Option<&str>,
+) -> CoreResult<LutSampleCache> {
+    if let Some(custom) = custom_sample_path
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && Path::new(s).is_file())
+    {
+        if let Ok(sample) = build_sample_from_path(custom) {
+            return Ok(sample);
         }
     }
-    let generated = generate_default_calibration_sample(720, 480);
-    let dyn_img = DynamicImage::ImageRgb8(generated);
-    let mut png_bytes = Cursor::new(Vec::new());
-    dyn_img
-        .write_to(&mut png_bytes, image::ImageFormat::Png)
-        .map_err(|e| CoreError::Image(format!("failed to encode default LUT sample: {e}")))?;
-    let bytes = png_bytes.into_inner();
-    let hash = blake3::hash(&bytes).to_hex().to_string();
-    let _ = write_bytes_atomic(&default_path, &bytes);
-    Ok((dyn_img, hash))
+    build_sample_from_bytes(SAMPLE_DAYLIGHT_REC709)
 }
 
 fn resize_to_rgb(img: &DynamicImage, max_dim: u32) -> RgbImage {
@@ -372,7 +511,6 @@ fn resize_to_rgb(img: &DynamicImage, max_dim: u32) -> RgbImage {
     }
 }
 
-/// Applies 3D LUT trilinear interpolation in parallel across CPU cores via `rayon`.
 pub fn apply_lut_parallel(sample: &DecodedRgb, lut: &CubeLut, intensity: f32) -> RgbImage {
     let k = intensity.clamp(0.0, 1.0);
     let inv_k = 1.0 - k;
@@ -412,34 +550,46 @@ pub fn render_lut_preview_jpeg(
 pub fn generate_lut_thumbnail(
     lut_path: &Path,
     normalized_path: &str,
+    rel_path: &str,
     size_bytes: i64,
     mtime_ms: i64,
+    forced_space: Option<LutSpace>,
     cache: &CacheStore,
-    sample: &LutSampleCache,
+    bank: &LutSampleBank,
 ) -> CoreResult<LutThumbResult> {
     let lut = parse_cube_file(lut_path)?;
+    let lut_space =
+        forced_space.unwrap_or_else(|| classify_lut_space(lut_path, rel_path, lut.title.as_deref(), &lut));
+    let sample = bank.resolve(lut_space, None);
     let graded = apply_lut_parallel(&sample.thumb_360, &lut, 1.0);
     let dyn_img = DynamicImage::ImageRgb8(graded);
     let colors = extract_dominant_colors(&dyn_img, 5);
     let dominant_hex = colors.first().map(|c| c.hex.clone());
     let webp = encode_webp(&dyn_img)?;
+    let key_hash = format!("{}:{}", lut_space.as_str(), sample.sample_hash);
     let thumb_key =
-        CacheStore::compute_lut_key(normalized_path, size_bytes, mtime_ms, &sample.sample_hash);
+        CacheStore::compute_lut_key(normalized_path, size_bytes, mtime_ms, &key_hash);
     cache.write_thumb_atomic(&thumb_key, &webp)?;
 
     Ok(LutThumbResult {
         thumb_key,
         lut_size: lut.size as i64,
+        lut_space,
         dominant_hex,
         colors,
     })
 }
 
-fn encode_jpeg_rgb(img: &RgbImage, quality: u8) -> CoreResult<Vec<u8>> {
+pub(crate) fn encode_jpeg_rgb(img: &RgbImage, quality: u8) -> CoreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(64 * 1024);
     let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
     encoder
-        .encode(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgb8)
+        .encode(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgb8,
+        )
         .map_err(|e| CoreError::Image(format!("JPEG encode failed: {e}")))?;
     Ok(out)
 }
@@ -450,8 +600,10 @@ mod tests {
     use std::time::Instant;
     use tempfile::TempDir;
 
-    fn build_synthetic_cube(size: usize, warm_boost: bool) -> String {
-        let mut s = format!("# AssetDeck test LUT\nTITLE \"Warm Studio\"\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\nLUT_3D_SIZE {size}\n");
+    fn build_synthetic_cube(size: usize, mode: &str) -> String {
+        let mut s = format!(
+            "# AssetDeck test LUT\nTITLE \"Studio Test\"\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\nLUT_3D_SIZE {size}\n"
+        );
         let denom = (size - 1) as f32;
         for b in 0..size {
             for g in 0..size {
@@ -459,10 +611,25 @@ mod tests {
                     let rf = r as f32 / denom;
                     let gf = g as f32 / denom;
                     let bf = b as f32 / denom;
-                    let (ro, go, bo) = if warm_boost {
-                        ((rf * 1.15).min(1.0), gf, bf * 0.82)
-                    } else {
-                        (rf, gf, bf)
+                    let (ro, go, bo) = match mode {
+                        "warm" => ((rf * 1.15).min(1.0), gf, bf * 0.82),
+                        "slog_to_709" => {
+                            let s_curve = |v: f32| -> f32 {
+                                let x = ((v - 0.12) / 0.72).clamp(0.0, 1.0);
+                                x * x * (3.0 - 2.0 * x)
+                            };
+                            let lr = s_curve(rf);
+                            let lg = s_curve(gf);
+                            let lb = s_curve(bf);
+                            let avg = (lr + lg + lb) / 3.0;
+                            let sat = 1.65;
+                            (
+                                (avg + (lr - avg) * sat).clamp(0.0, 1.0),
+                                (avg + (lg - avg) * sat).clamp(0.0, 1.0),
+                                (avg + (lb - avg) * sat).clamp(0.0, 1.0),
+                            )
+                        }
+                        _ => (rf, gf, bf),
                     };
                     s.push_str(&format!("{ro:.6} {go:.6} {bo:.6}\n"));
                 }
@@ -472,9 +639,51 @@ mod tests {
     }
 
     #[test]
+    fn embedded_real_photos_load_for_all_four_presets() {
+        let bank = LutSampleBank::build(&AppSettings::default()).unwrap();
+        assert_eq!(bank.daylight_rec709.preview_720.width, 720);
+        assert_eq!(bank.daylight_log.preview_720.width, 720);
+        assert_eq!(bank.dusk_rec709.preview_720.width, 720);
+        assert_eq!(bank.dusk_log.preview_720.width, 720);
+        assert_ne!(
+            bank.daylight_rec709.sample_hash,
+            bank.daylight_log.sample_hash
+        );
+        assert_ne!(bank.dusk_rec709.sample_hash, bank.dusk_log.sample_hash);
+    }
+
+    #[test]
+    fn two_layer_lut_classifier_handles_keywords_and_ambiguous_curve_math() {
+        let identity = parse_cube_str(&build_synthetic_cube(9, "identity")).unwrap();
+        let slog_math = parse_cube_str(&build_synthetic_cube(17, "slog_to_709")).unwrap();
+
+        assert_eq!(
+            classify_lut_space(Path::new("Sony_SLog3_Cine.cube"), "LUTs/Sony_SLog3_Cine.cube", None, &identity),
+            LutSpace::Log
+        );
+        assert_eq!(
+            classify_lut_space(Path::new("Kodak_Rec709.cube"), "LUTs/Kodak_Rec709.cube", None, &slog_math),
+            LutSpace::Rec709
+        );
+        assert_eq!(
+            classify_lut_space(Path::new("SLog3_to_Rec709.cube"), "SLog3_to_Rec709.cube", None, &identity),
+            LutSpace::Log
+        );
+        // Ambiguous filename falls back to Layer 2 mathematical curve + chroma gain check.
+        assert_eq!(
+            classify_lut_space(Path::new("Mystery_01.cube"), "Pack/Mystery_01.cube", None, &slog_math),
+            LutSpace::Log
+        );
+        assert_eq!(
+            classify_lut_space(Path::new("Mystery_02.cube"), "Pack/Mystery_02.cube", None, &identity),
+            LutSpace::Rec709
+        );
+    }
+
+    #[test]
     fn parses_valid_cube_and_rejects_1d_and_truncated_files() {
-        let cube = parse_cube_str(&build_synthetic_cube(17, false)).unwrap();
-        assert_eq!(cube.title.as_deref(), Some("Warm Studio"));
+        let cube = parse_cube_str(&build_synthetic_cube(17, "identity")).unwrap();
+        assert_eq!(cube.title.as_deref(), Some("Studio Test"));
         assert_eq!(cube.size, 17);
         let mid = cube.sample_trilinear([0.37, 0.52, 0.81]);
         assert!((mid[0] - 0.37).abs() < 1e-4);
@@ -490,20 +699,21 @@ mod tests {
     fn lut_720px_preview_and_thumbnail_render_fast_and_respect_intensity() {
         let dir = TempDir::new().unwrap();
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
-        let sample = load_or_build_sample_cache(cache.root(), None).unwrap();
+        let bank = LutSampleBank::build(&AppSettings::default()).unwrap();
 
         let lut_path = dir.path().join("cine_33.cube");
-        let cube_text = build_synthetic_cube(33, true);
+        let cube_text = build_synthetic_cube(33, "warm");
         fs::write(&lut_path, &cube_text).unwrap();
 
         let lut = parse_cube_file(&lut_path).unwrap();
+        let sample = bank.resolve(LutSpace::Rec709, None);
 
         let _ = render_lut_preview_jpeg(&lut, &sample.preview_720, 1.0).unwrap();
         let t0 = Instant::now();
         let jpeg_full = render_lut_preview_jpeg(&lut, &sample.preview_720, 1.0).unwrap();
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         println!(
-            "LUT 33^3 720px preview render: {elapsed_ms:.2} ms ({} bytes)",
+            "LUT 33^3 720px preview render on real photo: {elapsed_ms:.2} ms ({} bytes)",
             jpeg_full.len()
         );
         #[cfg(not(debug_assertions))]
@@ -519,13 +729,16 @@ mod tests {
         let thumb = generate_lut_thumbnail(
             &lut_path,
             r"D:\LUT\cine_33.cube",
+            "LUT Rec709/cine_33.cube",
             cube_text.len() as i64,
             1000,
+            None,
             &cache,
-            &sample,
+            &bank,
         )
         .unwrap();
         assert_eq!(thumb.lut_size, 33);
+        assert_eq!(thumb.lut_space, LutSpace::Rec709);
         assert!(cache.thumb_path(&thumb.thumb_key).unwrap().is_file());
     }
 }

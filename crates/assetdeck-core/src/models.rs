@@ -11,6 +11,7 @@ pub enum AssetKind {
     Audio,
     Video,
     Lut,
+    Preset,
     Font,
 }
 
@@ -24,6 +25,7 @@ impl AssetKind {
             Self::Audio => "audio",
             Self::Video => "video",
             Self::Lut => "lut",
+            Self::Preset => "preset",
             Self::Font => "font",
         }
     }
@@ -37,6 +39,7 @@ impl AssetKind {
             "audio" => Some(Self::Audio),
             "video" => Some(Self::Video),
             "lut" => Some(Self::Lut),
+            "preset" => Some(Self::Preset),
             "font" => Some(Self::Font),
             _ => None,
         }
@@ -44,14 +47,56 @@ impl AssetKind {
 
     pub fn from_extension(ext_lower: &str) -> Option<Self> {
         match ext_lower {
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" => Some(Self::Image),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "ico" => {
+                Some(Self::Image)
+            }
             "svg" => Some(Self::Vector),
             "arw" | "cr2" | "cr3" | "nef" | "dng" | "raf" => Some(Self::Raw),
             "psd" => Some(Self::Psd),
             "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" => Some(Self::Audio),
             "mp4" | "mov" | "webm" | "mkv" => Some(Self::Video),
             "cube" => Some(Self::Lut),
+            "xmp" => Some(Self::Preset),
             "ttf" | "otf" | "woff2" => Some(Self::Font),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LutSpace {
+    Log,
+    #[default]
+    Rec709,
+}
+
+impl LutSpace {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Log => "log",
+            Self::Rec709 => "rec709",
+        }
+    }
+
+    pub fn tag_name(&self) -> &'static str {
+        match self {
+            Self::Log => "lut-log",
+            Self::Rec709 => "lut-rec709",
+        }
+    }
+
+    pub fn opposite_tag_name(&self) -> &'static str {
+        match self {
+            Self::Log => "lut-rec709",
+            Self::Rec709 => "lut-log",
+        }
+    }
+
+    pub fn from_str_opt(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "log" => Some(Self::Log),
+            "rec709" | "rec.709" | "709" => Some(Self::Rec709),
             _ => None,
         }
     }
@@ -130,6 +175,11 @@ pub struct Asset {
     pub font_family: Option<String>,
     pub font_style: Option<String>,
     pub lut_size: Option<i64>,
+    pub lut_space: Option<String>,
+    pub pack_name: Option<String>,
+    pub audio_bpm: Option<f64>,
+    pub content_hash: Option<String>,
+    pub has_alpha: bool,
     pub dominant_hex: Option<String>,
     pub thumb_key: Option<String>,
     pub sprite_frames: i64,
@@ -206,6 +256,10 @@ pub struct ScannedFile {
     pub kind: AssetKind,
     pub size_bytes: i64,
     pub mtime_ms: i64,
+    #[serde(default)]
+    pub pack_name: Option<String>,
+    #[serde(default)]
+    pub auto_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -230,11 +284,15 @@ pub struct AssetMediaPatch {
     pub font_family: Option<String>,
     pub font_style: Option<String>,
     pub lut_size: Option<i64>,
+    pub lut_space: Option<String>,
+    pub audio_bpm: Option<f64>,
+    pub has_alpha: Option<bool>,
     pub dominant_hex: Option<String>,
     pub thumb_key: Option<String>,
     pub sprite_frames: Option<i64>,
     pub waveform_peaks: Option<Vec<u8>>,
     pub colors: Vec<AssetColor>,
+    pub auto_tags: Vec<String>,
     pub index_status: Option<IndexStatus>,
     pub error_msg: Option<String>,
 }
@@ -313,6 +371,10 @@ pub struct SearchQuery {
     pub missing_filter: MissingFilter,
     pub folder_id: Option<i64>,
     #[serde(default)]
+    pub rel_path_prefix: Option<String>,
+    #[serde(default)]
+    pub pack_name: Option<String>,
+    #[serde(default)]
     pub sort_by: SortBy,
     #[serde(default)]
     pub offset: u64,
@@ -384,4 +446,159 @@ pub struct CacheStats {
 pub struct PurgeResult {
     pub removed_files: usize,
     pub freed_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubfolderNode {
+    pub name: String,
+    pub rel_path_prefix: String,
+    pub asset_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackSummary {
+    pub name: String,
+    pub asset_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CategoryBranch {
+    pub key: String,
+    pub kinds: Vec<AssetKind>,
+    pub asset_count: i64,
+    pub subfolders: Vec<SubfolderNode>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CategoryTree {
+    pub branches: Vec<CategoryBranch>,
+    pub packs: Vec<PackSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScaffoldResult {
+    pub root_path: String,
+    pub folder: WatchedFolder,
+    pub created_dirs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OrganizeMode {
+    #[default]
+    Copy,
+    Move,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganizePlanRequest {
+    pub source_dir: String,
+    pub target_root: String,
+    #[serde(default)]
+    pub mode: OrganizeMode,
+    #[serde(default = "default_true")]
+    pub standardize_names: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganizePlanItem {
+    pub source_path: String,
+    pub target_path: String,
+    pub target_subfolder: String,
+    pub new_filename: String,
+    pub kind: AssetKind,
+    pub classification: String,
+    pub size_bytes: i64,
+    pub pack_name: Option<String>,
+    pub collision_renamed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganizePlan {
+    pub source_dir: String,
+    pub target_root: String,
+    pub mode: OrganizeMode,
+    pub standardize_names: bool,
+    pub items: Vec<OrganizePlanItem>,
+    pub total_files: usize,
+    pub total_bytes: u64,
+    pub skipped_unsupported: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganizeExecuteRequest {
+    pub source_dir: String,
+    pub target_root: String,
+    #[serde(default)]
+    pub mode: OrganizeMode,
+    #[serde(default = "default_true")]
+    pub standardize_names: bool,
+    pub items: Vec<OrganizePlanItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrganizeExecutionResult {
+    pub batch_id: String,
+    pub mode: OrganizeMode,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub errors: Vec<String>,
+    pub target_folder_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoBatchSummary {
+    pub batch_id: String,
+    pub created_at: i64,
+    pub mode: OrganizeMode,
+    pub source_dir: String,
+    pub target_root: String,
+    pub item_count: usize,
+    pub reverted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoExecutionResult {
+    pub batch_id: String,
+    pub reverted_count: usize,
+    pub failed_count: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioTrimResult {
+    pub path: String,
+    pub duration_ms: i64,
+    pub sample_rate: i64,
+    pub channels: i64,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DuplicateGroup {
+    pub content_hash: String,
+    pub size_bytes: i64,
+    pub reclaimable_bytes: u64,
+    pub assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DuplicateReport {
+    pub groups: Vec<DuplicateGroup>,
+    pub total_groups: usize,
+    pub total_duplicate_files: usize,
+    pub total_reclaimable_bytes: u64,
+    pub hashed_files: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TrashDuplicatesResult {
+    pub trashed_count: usize,
+    pub freed_bytes: u64,
+    pub skipped_ids: Vec<i64>,
+    pub errors: Vec<String>,
 }

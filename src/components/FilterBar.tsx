@@ -1,4 +1,6 @@
 import { RotateCcw, Star, X } from "lucide-react";
+import { formatCount } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import type {
   MissingFilter,
   OrientationFilter,
@@ -31,9 +33,10 @@ function durationPresetFromQuery(query: SearchQuery): DurationPreset {
   return "any";
 }
 
-function durationBoundsForPreset(
-  preset: DurationPreset
-): { min: number | null; max: number | null } {
+function durationBoundsForPreset(preset: DurationPreset): {
+  min: number | null;
+  max: number | null;
+} {
   switch (preset) {
     case "short":
       return { min: null, max: 5000 };
@@ -65,16 +68,36 @@ export function FilterBar({
   onPatchQuery,
   onResetFilters,
 }: FilterBarProps) {
+  const { lang, t } = useI18n();
   const activeTagIds = query.tag_ids ?? [];
   const durationPreset = durationPresetFromQuery(query);
   const colorTol = query.color_tolerance ?? 28;
 
   const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
 
+  if (query.rel_path_prefix) {
+    const shortName =
+      query.rel_path_prefix.split(/[\\/]/).filter(Boolean).pop() ??
+      query.rel_path_prefix;
+    chips.push({
+      key: "subfolder",
+      label: `${t.subfolderChipPrefix}: ${shortName}`,
+      onRemove: () => onPatchQuery({ rel_path_prefix: null }),
+    });
+  }
+
+  if (query.pack_name) {
+    chips.push({
+      key: "pack",
+      label: `${t.packChipPrefix}: ${query.pack_name}`,
+      onRemove: () => onPatchQuery({ pack_name: null }),
+    });
+  }
+
   if (query.color_hex) {
     chips.push({
       key: "color",
-      label: `Warna ${query.color_hex.toUpperCase()} (dE ${colorTol})`,
+      label: `${t.colorLabel} ${query.color_hex.toUpperCase()} (dE ${colorTol})`,
       onRemove: () =>
         onPatchQuery({
           color_hex: null,
@@ -87,10 +110,10 @@ export function FilterBar({
   if (durationPreset !== "any") {
     const labels: Record<DurationPreset, string> = {
       any: "",
-      short: "Durasi < 5 dtk",
-      medium: "Durasi 5-30 dtk",
-      long: "Durasi 30-120 dtk",
-      extended: "Durasi > 2 mnt",
+      short: t.durationChipShort,
+      medium: t.durationChipMedium,
+      long: t.durationChipLong,
+      extended: t.durationChipExtended,
     };
     chips.push({
       key: "duration",
@@ -102,10 +125,10 @@ export function FilterBar({
 
   if (query.orientation) {
     const orientMap: Record<OrientationFilter, string> = {
-      landscape: "Lanskap",
-      portrait: "Potret",
-      square: "Persegi",
-      four_k: "Resolusi 4K",
+      landscape: t.orientationLandscape,
+      portrait: t.orientationPortrait,
+      square: t.orientationSquare,
+      four_k: t.orientationChip4k,
     };
     chips.push({
       key: "orientation",
@@ -117,7 +140,7 @@ export function FilterBar({
   if (query.min_rating && query.min_rating > 0) {
     chips.push({
       key: "rating",
-      label: `Rating >= ${query.min_rating}`,
+      label: `${t.ratingLabel} >= ${query.min_rating}`,
       onRemove: () => onPatchQuery({ min_rating: null }),
     });
   }
@@ -127,14 +150,14 @@ export function FilterBar({
       key: "missing",
       label:
         query.missing_filter === "missing_only"
-          ? "Status Luring"
-          : "Semua Status",
+          ? t.statusChipOffline
+          : t.statusChipAll,
       onRemove: () => onPatchQuery({ missing_filter: "available_only" }),
     });
   }
 
   for (const tid of activeTagIds) {
-    const tag = tags.find((t) => t.id === tid);
+    const tag = tags.find((item) => item.id === tid);
     if (!tag) continue;
     chips.push({
       key: `tag-${tid}`,
@@ -152,7 +175,7 @@ export function FilterBar({
 
   return (
     <section
-      aria-label="Filter dan pengurutan aset"
+      aria-label={t.filterSectionAria}
       className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] px-4 py-2.5"
     >
       {open && (
@@ -162,7 +185,7 @@ export function FilterBar({
               htmlFor="filter-color-picker"
               className="text-xs font-medium text-[var(--text-secondary)]"
             >
-              Warna
+              {t.colorLabel}
             </label>
             <input
               id="filter-color-picker"
@@ -185,7 +208,7 @@ export function FilterBar({
                   <button
                     key={hex}
                     type="button"
-                    aria-label={`Filter warna ${hex}`}
+                    aria-label={t.colorFilterAria(hex)}
                     aria-pressed={selected}
                     onClick={() =>
                       onPatchQuery({
@@ -211,7 +234,7 @@ export function FilterBar({
                   htmlFor="color-tolerance-slider"
                   className="text-[11px] text-[var(--text-muted)]"
                 >
-                  Toleransi
+                  {t.toleranceLabel}
                 </label>
                 <input
                   id="color-tolerance-slider"
@@ -237,7 +260,7 @@ export function FilterBar({
               htmlFor="filter-duration"
               className="text-xs text-[var(--text-secondary)]"
             >
-              Durasi
+              {t.durationLabel}
             </label>
             <select
               id="filter-duration"
@@ -253,11 +276,11 @@ export function FilterBar({
               }}
               className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
             >
-              <option value="any">Semua Durasi</option>
-              <option value="short">Di bawah 5 detik</option>
-              <option value="medium">5 hingga 30 detik</option>
-              <option value="long">30 detik hingga 2 menit</option>
-              <option value="extended">Di atas 2 menit</option>
+              <option value="any">{t.durationAll}</option>
+              <option value="short">{t.durationShort}</option>
+              <option value="medium">{t.durationMedium}</option>
+              <option value="long">{t.durationLong}</option>
+              <option value="extended">{t.durationExtended}</option>
             </select>
           </div>
 
@@ -266,29 +289,30 @@ export function FilterBar({
               htmlFor="filter-orientation"
               className="text-xs text-[var(--text-secondary)]"
             >
-              Orientasi
+              {t.orientationLabel}
             </label>
             <select
               id="filter-orientation"
               value={query.orientation ?? ""}
               onChange={(e) =>
                 onPatchQuery({
-                  orientation: (e.target.value || null) as OrientationFilter | null,
+                  orientation: (e.target.value ||
+                    null) as OrientationFilter | null,
                 })
               }
               className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
             >
-              <option value="">Semua</option>
-              <option value="landscape">Lanskap</option>
-              <option value="portrait">Potret</option>
-              <option value="square">Persegi</option>
-              <option value="four_k">4K ke atas</option>
+              <option value="">{t.orientationAll}</option>
+              <option value="landscape">{t.orientationLandscape}</option>
+              <option value="portrait">{t.orientationPortrait}</option>
+              <option value="square">{t.orientationSquare}</option>
+              <option value="four_k">{t.orientation4k}</option>
             </select>
           </div>
 
           <div className="flex items-center gap-1">
             <span className="mr-1 text-xs text-[var(--text-secondary)]">
-              Rating
+              {t.ratingLabel}
             </span>
             {[1, 2, 3, 4, 5].map((star) => {
               const active = (query.min_rating ?? 0) >= star;
@@ -296,7 +320,7 @@ export function FilterBar({
                 <button
                   key={star}
                   type="button"
-                  aria-label={`Minimal rating ${star} bintang`}
+                  aria-label={t.minRatingAria(star)}
                   aria-pressed={query.min_rating === star}
                   onClick={() =>
                     onPatchQuery({
@@ -322,7 +346,7 @@ export function FilterBar({
               htmlFor="filter-status"
               className="text-xs text-[var(--text-secondary)]"
             >
-              Status
+              {t.statusLabel}
             </label>
             <select
               id="filter-status"
@@ -334,16 +358,16 @@ export function FilterBar({
               }
               className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
             >
-              <option value="available_only">Tersedia</option>
-              <option value="missing_only">Luring</option>
-              <option value="all">Semua</option>
+              <option value="available_only">{t.statusAvailable}</option>
+              <option value="missing_only">{t.statusOffline}</option>
+              <option value="all">{t.statusAll}</option>
             </select>
           </div>
 
           {activeTagIds.length >= 2 && (
             <div className="flex items-center gap-1">
               <span className="text-xs text-[var(--text-secondary)]">
-                Mode Tag
+                {t.tagModeLabel}
               </span>
               {(["and", "or"] as TagMatchMode[]).map((mode) => (
                 <button
@@ -369,7 +393,7 @@ export function FilterBar({
               htmlFor="filter-sort"
               className="text-xs text-[var(--text-secondary)]"
             >
-              Urutkan
+              {t.sortLabel}
             </label>
             <select
               id="filter-sort"
@@ -379,15 +403,15 @@ export function FilterBar({
               }
               className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
             >
-              <option value="mtime_desc">Terbaru</option>
-              <option value="mtime_asc">Terlama</option>
-              <option value="name_asc">Nama A ke Z</option>
-              <option value="name_desc">Nama Z ke A</option>
-              <option value="size_desc">Ukuran Terbesar</option>
-              <option value="rating_desc">Rating Tertinggi</option>
-              <option value="duration_desc">Durasi Terpanjang</option>
-              <option value="relevance">Relevansi</option>
-              <option value="color_distance">Kemiripan Warna</option>
+              <option value="mtime_desc">{t.sortNewest}</option>
+              <option value="mtime_asc">{t.sortOldest}</option>
+              <option value="name_asc">{t.sortNameAsc}</option>
+              <option value="name_desc">{t.sortNameDesc}</option>
+              <option value="size_desc">{t.sortSizeDesc}</option>
+              <option value="rating_desc">{t.sortRatingDesc}</option>
+              <option value="duration_desc">{t.sortDurationDesc}</option>
+              <option value="relevance">{t.sortRelevance}</option>
+              <option value="color_distance">{t.sortColor}</option>
             </select>
           </div>
         </div>
@@ -401,7 +425,7 @@ export function FilterBar({
           ].join(" ")}
         >
           <span className="font-mono-tabular mr-1 text-[11px] text-[var(--text-muted)]">
-            {totalResults.toLocaleString("id-ID")} hasil
+            {t.resultsCount(formatCount(totalResults, lang))}
           </span>
           {chips.map((chip) => (
             <span
@@ -411,7 +435,7 @@ export function FilterBar({
               <span>{chip.label}</span>
               <button
                 type="button"
-                aria-label={`Hapus filter ${chip.label}`}
+                aria-label={t.removeFilterAria(chip.label)}
                 onClick={chip.onRemove}
                 className="flex h-4 w-4 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
@@ -425,7 +449,7 @@ export function FilterBar({
             className="ml-1 inline-flex h-6 items-center gap-1 rounded-[var(--radius-control)] px-2 text-[11px] font-medium text-[var(--accent-ink)] hover:bg-[var(--bg-elevated)]"
           >
             <RotateCcw size={11} strokeWidth={1.5} aria-hidden="true" />
-            <span>Reset Filter</span>
+            <span>{t.resetFilters}</span>
           </button>
         </div>
       )}

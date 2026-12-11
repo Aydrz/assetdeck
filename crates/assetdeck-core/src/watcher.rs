@@ -345,10 +345,10 @@ fn should_ignore_event_path(path: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::cache::CacheStore;
-    use crate::lut::load_or_build_sample_cache;
+    use crate::lut::LutSampleBank;
     use crate::models::{MissingFilter, SearchQuery};
     use crate::queue::NoopQueueListener;
-    use crate::settings::FfmpegStatus;
+    use crate::settings::{AppSettings, FfmpegStatus};
     use std::fs;
     use std::sync::{mpsc, RwLock};
     use tempfile::TempDir;
@@ -368,12 +368,12 @@ mod tests {
 
         let db = Database::open(dir.path().join("watch.db")).unwrap();
         let cache = CacheStore::new(dir.path().join("cache")).unwrap();
-        let sample = load_or_build_sample_cache(cache.root(), None).unwrap();
+        let bank = LutSampleBank::build(&AppSettings::default()).unwrap();
         let queue = Arc::new(MediaWorkerQueue::start(
             db.clone(),
             cache,
             Arc::new(RwLock::new(FfmpegStatus::default())),
-            Arc::new(RwLock::new(sample)),
+            Arc::new(RwLock::new(bank)),
             Arc::new(NoopQueueListener),
             Some(1),
         ));

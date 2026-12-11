@@ -50,4 +50,8 @@ if (typeof window !== "undefined") {
     configurable: true,
     value: 720,
   });
+  if (typeof HTMLMediaElement !== "undefined") {
+    HTMLMediaElement.prototype.play = () => Promise.resolve();
+    HTMLMediaElement.prototype.pause = () => {};
+  }
 }

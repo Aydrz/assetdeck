@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CloudOff, Pause, Play, Star } from "lucide-react";
 import { audioPlayer, type AudioPlayerState } from "../../lib/audioPlayer";
 import {
+  formatBpm,
   formatBytes,
   formatDurationMs,
   formatSampleRate,
 } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import { resolveFileSrc } from "../../lib/ipc";
 import type { CardCommonProps } from "./MediaCard";
 
@@ -21,6 +23,7 @@ export function AudioCard({
   onToggleFavorite,
   onPointerDragStart,
 }: CardCommonProps) {
+  const { lang, t } = useI18n();
   const [playerState, setPlayerState] = useState<AudioPlayerState>(() =>
     audioPlayer.getState()
   );
@@ -57,6 +60,7 @@ export function AudioCard({
   const activeBarIndex = Math.floor(activeRatio * peaks.length);
   const fileSrc = resolveFileSrc(asset);
   const sampleRateText = formatSampleRate(asset.sample_rate);
+  const bpmText = formatBpm(asset.audio_bpm);
 
   function ratioFromPointer(clientX: number): number {
     const el = waveRef.current;
@@ -72,7 +76,10 @@ export function AudioCard({
     pendingRatioRef.current = ratio;
     if (!playerState.hoverEnabled || asset.is_missing) return;
 
-    if (hoverStartedRef.current || audioPlayer.getState().activeAssetId === asset.id) {
+    if (
+      hoverStartedRef.current ||
+      audioPlayer.getState().activeAssetId === asset.id
+    ) {
       hoverStartedRef.current = true;
       audioPlayer.hoverScrub(asset.id, fileSrc, ratio, asset.duration_ms);
       return;
@@ -150,8 +157,8 @@ export function AudioCard({
             disabled={asset.is_missing}
             aria-label={
               isPlaying
-                ? `Jeda ${asset.filename}`
-                : `Putar pratinjau ${asset.filename}`
+                ? t.pauseAudioAria(asset.filename)
+                : t.playAudioAria(asset.filename)
             }
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -185,21 +192,29 @@ export function AudioCard({
         </div>
 
         <div className="flex items-center gap-1">
+          {bpmText && (
+            <span
+              data-testid="audio-bpm-badge"
+              className="font-mono-tabular rounded-[4px] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-secondary)]"
+            >
+              {bpmText}
+            </span>
+          )}
           {asset.is_missing && (
             <span
               className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--status-warn)]"
-              title="Berkas audio tidak ditemukan di disk"
+              title={t.missingFileTitle}
             >
               <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span>Luring</span>
+              <span>{t.offlineBadge}</span>
             </span>
           )}
           <button
             type="button"
             aria-label={
               asset.is_favorite
-                ? `Hapus ${asset.filename} dari favorit`
-                : `Tandai ${asset.filename} sebagai favorit`
+                ? t.removeFavoriteAria(asset.filename)
+                : t.addFavoriteAria(asset.filename)
             }
             aria-pressed={asset.is_favorite}
             onPointerDown={(e) => e.stopPropagation()}
@@ -224,7 +239,7 @@ export function AudioCard({
         ref={waveRef}
         role="slider"
         tabIndex={0}
-        aria-label={`Gelombang audio ${asset.filename}`}
+        aria-label={t.waveformAria(asset.filename)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(activeRatio * 100)}
@@ -255,7 +270,8 @@ export function AudioCard({
       >
         {peaks.map((peak, idx) => {
           const heightPct = Math.max(14, Math.round((peak / 255) * 100));
-          const isLit = (isActive || hoverRatio !== null) && idx <= activeBarIndex;
+          const isLit =
+            (isActive || hoverRatio !== null) && idx <= activeBarIndex;
           return (
             <span
               key={idx}
@@ -298,12 +314,12 @@ export function AudioCard({
         <div className="font-mono-tabular flex items-center justify-between text-xs text-[var(--text-muted)]">
           <span>
             {asset.channels === 1
-              ? "Mono"
+              ? t.monoLabel
               : asset.channels === 2
-                ? "Stereo"
-                : "Audio"}
+                ? t.stereoLabel
+                : t.audioLabel}
           </span>
-          <span>{formatBytes(asset.size_bytes)}</span>
+          <span>{formatBytes(asset.size_bytes, lang)}</span>
         </div>
       </div>
     </div>

@@ -7,9 +7,13 @@ import { ManagedFontLoader, MAX_ACTIVE_FONTS } from "../src/lib/fontLoader";
 import {
   computeScrubBackgroundPositionX,
   computeScrubFrameIndex,
+  formatBpm,
   formatBytes,
   formatDurationMs,
+  kindsForTab,
+  tabFromKinds,
 } from "../src/lib/format";
+import { getStrings } from "../src/lib/i18n";
 import {
   buildFileUrl,
   buildLutSampleUrl,
@@ -21,6 +25,7 @@ import { handleGlobalKeyDown, type ShortcutHandlers } from "../src/lib/shortcuts
 function createFakeAudio(): AudioElementLike & {
   playCount: number;
   pauseCount: number;
+  emit: (event: string) => void;
 } {
   const listeners = new Map<string, Set<() => void>>();
   return {
@@ -54,6 +59,9 @@ function createFakeAudio(): AudioElementLike & {
     removeEventListener(type, fn) {
       listeners.get(type)?.delete(fn);
     },
+    emit(type) {
+      for (const fn of listeners.get(type) ?? []) fn();
+    },
   };
 }
 
@@ -65,11 +73,17 @@ describe("admedia:// protocol URL contract", () => {
     expect(buildFileUrl(42)).toBe("http://admedia.localhost/file/42");
     expect(buildLutSampleUrl()).toBe("http://admedia.localhost/lut-sample");
     expect(buildLutSampleUrl(7)).toBe("http://admedia.localhost/lut-sample?v=7");
+    expect(buildLutSampleUrl(3, "log", "dusk")).toBe(
+      "http://admedia.localhost/lut-sample/log?preset=dusk&v=3"
+    );
+    expect(buildLutSampleUrl(undefined, "rec709", "daylight")).toBe(
+      "http://admedia.localhost/lut-sample/rec709?preset=daylight"
+    );
   });
 });
 
-describe("AudioPlayerController singleton & hover scrubbing", () => {
-  it("plays only one asset at a time and scrubs cleanly across waveform ratios", () => {
+describe("AudioPlayerController singleton, hover scrubbing & trim loop", () => {
+  it("plays only one asset at a time, scrubs cleanly, and loops within trim range", () => {
     const fake = createFakeAudio();
     const ctrl = new AudioPlayerController(() => fake);
 
@@ -84,6 +98,12 @@ describe("AudioPlayerController singleton & hover scrubbing", () => {
     expect(ctrl.getState().activeAssetId).toBe(2);
     expect(ctrl.getState().playing).toBe(true);
     expect(fake.src).toBe("http://admedia.localhost/file/2");
+
+    // Loop range bounces playback back to startRatio when reaching endRatio.
+    ctrl.setLoopRange([0.2, 0.5]);
+    fake.currentTime = 5.5;
+    fake.emit("timeupdate");
+    expect(fake.currentTime).toBeCloseTo(2.0, 2);
 
     ctrl.setHoverEnabled(false);
     expect(ctrl.getState().playing).toBe(false);
@@ -137,7 +157,7 @@ describe("ManagedFontLoader LRU cap <= 36", () => {
   });
 });
 
-describe("VideoCard 10-frame scrub math & formatters", () => {
+describe("VideoCard 10-frame scrub math, preset tabs, and formatters", () => {
   it("maps pointer ratio [0, 1] evenly across 10 horizontal filmstrip frames", () => {
     expect(computeScrubFrameIndex(0, 10)).toBe(0);
     expect(computeScrubFrameIndex(0.09, 10)).toBe(0);
@@ -153,10 +173,17 @@ describe("VideoCard 10-frame scrub math & formatters", () => {
     expect(computeScrubBackgroundPositionX(4, 9)).toBe("50.0000%");
   });
 
-  it("formats duration and bytes deterministically", () => {
+  it("formats duration, bytes, BPM, and tab mappings cleanly", () => {
     expect(formatDurationMs(2100)).toBe("00:02.1");
     expect(formatDurationMs(68500)).toBe("01:08");
-    expect(formatBytes(1_572_864)).toBe("1,5 MB");
+    expect(formatBytes(1_572_864, "id")).toBe("1,5 MB");
+    expect(formatBytes(1_572_864, "en")).toBe("1.5 MB");
+    expect(formatBpm(122.4)).toBe("122 BPM");
+    expect(formatBpm(null)).toBeNull();
+    expect(kindsForTab("preset")).toEqual(["preset"]);
+    expect(tabFromKinds(["preset"])).toBe("preset");
+    expect(getStrings("id").tabs.preset).toBe("Preset");
+    expect(getStrings("en").tabs.preset).toBe("Presets");
   });
 });
 

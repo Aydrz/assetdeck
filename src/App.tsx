@@ -4,20 +4,26 @@ import { AssetGrid } from "./components/AssetGrid";
 import { BatchActionBar } from "./components/BatchActionBar";
 import { BatchTagModal } from "./components/BatchTagModal";
 import { CollectionModal } from "./components/CollectionModal";
+import { DuplicatesModal } from "./components/DuplicatesModal";
 import { FilterBar } from "./components/FilterBar";
 import { InspectorPanel } from "./components/InspectorPanel";
+import { LutCompareModal } from "./components/LutCompareModal";
+import { OnboardingModal } from "./components/OnboardingModal";
+import { OrganizerModal } from "./components/OrganizerModal";
 import { QuickLookModal } from "./components/QuickLookModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { audioPlayer } from "./lib/audioPlayer";
 import { kindsForTab, tabFromKinds } from "./lib/format";
+import { I18nContext, getStrings } from "./lib/i18n";
 import {
   SEARCH_PAGE_LIMIT,
   addWatchedFolder,
   copyAssetsToClipboard,
   getAssetDetail,
   getCacheStats,
+  getCategoryTree,
   getSettings,
   isTauriRuntime,
   listCollections,
@@ -33,23 +39,31 @@ import {
   pickFolderDialog,
   prioritizeThumbnails,
   purgeOrphanCache,
+  recheckFfmpeg,
   reextractAsset,
   removeWatchedFolder,
   revealInExplorer,
   saveSettings,
+  scaffoldStructuredLibrary,
   searchAssets,
+  setAssetAsLutSample,
+  setLutSpace,
   startNativeDrag,
   triggerRescan,
   updateAssetMeta,
+  type AppLanguage,
   type AppSettings,
   type Asset,
   type AssetDetail,
+  type AssetKind,
   type CacheStats,
+  type CategoryTree,
   type CollectionSummary,
   type FfmpegStatus,
   type IndexProgressEvent,
   type KindTabId,
   type LibraryScope,
+  type LutSpace,
   type PurgeResult,
   type SearchFacets,
   type SearchQuery,
@@ -66,12 +80,22 @@ const DEFAULT_FACETS: SearchFacets = {
   missing_count: 0,
 };
 
+const DEFAULT_CATEGORY_TREE: CategoryTree = {
+  branches: [],
+  packs: [],
+};
+
 const DEFAULT_SETTINGS: AppSettings = {
   theme: "dark",
+  language: "id",
   ffmpeg_path: null,
   lut_sample_path: null,
+  lut_sample_preset: "daylight",
+  lut_sample_rec709_path: null,
+  lut_sample_log_path: null,
   hover_audio: true,
   cache_limit_mb: 2048,
+  onboarding_dismissed: true,
 };
 
 const DEFAULT_FFMPEG: FfmpegStatus = {
@@ -79,6 +103,7 @@ const DEFAULT_FFMPEG: FfmpegStatus = {
   ffmpeg_path: null,
   ffprobe_path: null,
   version: null,
+  source: null,
 };
 
 const DEFAULT_PROGRESS: IndexProgressEvent = {
@@ -107,6 +132,8 @@ function initialQuery(): SearchQuery {
     orientation: null,
     missing_filter: "available_only",
     folder_id: null,
+    rel_path_prefix: null,
+    pack_name: null,
     sort_by: "mtime_desc",
     offset: 0,
     limit: SEARCH_PAGE_LIMIT,
@@ -127,7 +154,8 @@ export function App() {
     return "dark";
   });
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>(DEFAULT_FFMPEG);
+  const [ffmpegStatus, setFfmpegStatus] =
+    useState<FfmpegStatus>(DEFAULT_FFMPEG);
   const [cacheStats, setCacheStats] = useState<CacheStats>({
     thumb_count: 0,
     sprite_count: 0,
@@ -135,6 +163,9 @@ export function App() {
   });
 
   const [folders, setFolders] = useState<WatchedFolderSummary[]>([]);
+  const [categoryTree, setCategoryTree] = useState<CategoryTree>(
+    DEFAULT_CATEGORY_TREE
+  );
   const [tags, setTags] = useState<TagSummary[]>([]);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -156,13 +187,20 @@ export function App() {
   const [lutSampleVersion, setLutSampleVersion] = useState<number>(1);
 
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-  const [selectionAnchorId, setSelectionAnchorId] = useState<number | null>(null);
+  const [selectionAnchorId, setSelectionAnchorId] = useState<number | null>(
+    null
+  );
   const [detail, setDetail] = useState<AssetDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
 
   const [quickLookId, setQuickLookId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  const [collectionModalOpen, setCollectionModalOpen] = useState<boolean>(false);
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
+  const [lutCompareOpen, setLutCompareOpen] = useState<boolean>(false);
+  const [organizerOpen, setOrganizerOpen] = useState<boolean>(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState<boolean>(false);
+  const [collectionModalOpen, setCollectionModalOpen] =
+    useState<boolean>(false);
   const [batchModalMode, setBatchModalMode] = useState<
     "tag" | "collection" | null
   >(null);
@@ -180,10 +218,16 @@ export function App() {
   const tagInputRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const autoSelectedOnceRef = useRef<boolean>(false);
+  const onboardingCheckedRef = useRef<boolean>(false);
   const internalDragActiveRef = useRef<boolean>(false);
   const loadingMoreRef = useRef<boolean>(false);
   const assetsLenRef = useRef<number>(0);
   assetsLenRef.current = assets.length;
+
+  const lang: AppLanguage = settings.language ?? "id";
+  const t = useMemo(() => getStrings(lang), [lang]);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -192,12 +236,16 @@ export function App() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMsg(null);
-    }, 2600);
+    }, 2800);
   }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("lang", lang);
+  }, [lang]);
 
   useEffect(() => {
     audioPlayer.setHoverEnabled(settings.hover_audio);
@@ -235,13 +283,14 @@ export function App() {
   }, [searchInput]);
 
   const loadLibraryMeta = useCallback(async () => {
-    const [folderList, tagList, colList, cache, settingsResp] =
+    const [folderList, tagList, colList, cache, settingsResp, tree] =
       await Promise.all([
         listWatchedFolders(),
         listTags(),
         listCollections(),
         getCacheStats(),
         getSettings(),
+        getCategoryTree(),
       ]);
     setFolders(folderList);
     setTags(tagList);
@@ -249,8 +298,18 @@ export function App() {
     setCacheStats(cache);
     setSettings(settingsResp.settings);
     setFfmpegStatus(settingsResp.ffmpeg_status);
+    setCategoryTree(tree);
     if (inDesktop) {
       setTheme(settingsResp.settings.theme);
+    }
+    if (!onboardingCheckedRef.current) {
+      onboardingCheckedRef.current = true;
+      if (
+        folderList.length === 0 &&
+        !settingsResp.settings.onboarding_dismissed
+      ) {
+        setOnboardingOpen(true);
+      }
     }
   }, [inDesktop]);
 
@@ -388,12 +447,13 @@ export function App() {
       if (cancelled) return;
       void loadLibraryMeta();
       void runSearch(queryRef.current);
+      const strings = tRef.current.toasts;
       const parts: string[] = [];
-      if (delta.added > 0) parts.push(`+${delta.added} baru`);
-      if (delta.modified > 0) parts.push(`${delta.modified} diubah`);
-      if (delta.missing > 0) parts.push(`${delta.missing} luring`);
+      if (delta.added > 0) parts.push(strings.syncAdded(delta.added));
+      if (delta.modified > 0) parts.push(strings.syncModified(delta.modified));
+      if (delta.missing > 0) parts.push(strings.syncMissing(delta.missing));
       if (parts.length > 0) {
-        showToast(`Sinkron folder: ${parts.join(", ")}`);
+        showToast(`${strings.syncPrefix} ${parts.join(", ")}`);
       }
     }).then((fn) => {
       if (cancelled) fn();
@@ -422,7 +482,7 @@ export function App() {
           if (addedCount > 0) {
             await loadLibraryMeta();
             await runSearch(queryRef.current);
-            showToast(`${addedCount} folder pantauan ditambahkan`);
+            showToast(tRef.current.toasts.foldersAddedCount(addedCount));
           }
         })();
       }
@@ -463,6 +523,8 @@ export function App() {
     if (query.orientation) n++;
     if (query.min_rating && query.min_rating > 0) n++;
     if (query.missing_filter && query.missing_filter !== "available_only") n++;
+    if (query.rel_path_prefix) n++;
+    if (query.pack_name) n++;
     if (query.tag_ids && query.tag_ids.length > 0) n += query.tag_ids.length;
     return n;
   }, [query]);
@@ -471,6 +533,14 @@ export function App() {
     const set = new Set(selectedIds);
     return assets.filter((a) => set.has(a.id));
   }, [assets, selectedIds]);
+
+  const canCompareLuts = useMemo(
+    () =>
+      selectedAssets.length >= 2 &&
+      selectedAssets.length <= 6 &&
+      selectedAssets.every((a) => a.kind === "lut" || a.kind === "preset"),
+    [selectedAssets]
+  );
 
   const quickLookIndex = useMemo(() => {
     if (quickLookId === null) return -1;
@@ -494,11 +564,35 @@ export function App() {
   const handleSelectScope = useCallback((scope: LibraryScope) => {
     setQuery((prev) => ({
       ...prev,
+      kinds: [],
       folder_id: null,
       collection_id: null,
+      rel_path_prefix: null,
+      pack_name: null,
       favorites_only: scope === "favorites",
       untagged_only: scope === "untagged",
       missing_filter: scope === "missing" ? "missing_only" : "available_only",
+      offset: 0,
+    }));
+  }, []);
+
+  const handleSelectCategoryBranch = useCallback(
+    (kinds: AssetKind[], relPathPrefix: string | null) => {
+      setQuery((prev) => ({
+        ...prev,
+        kinds,
+        rel_path_prefix: relPathPrefix,
+        collection_id: null,
+        offset: 0,
+      }));
+    },
+    []
+  );
+
+  const handleSelectPack = useCallback((packName: string | null) => {
+    setQuery((prev) => ({
+      ...prev,
+      pack_name: packName,
       offset: 0,
     }));
   }, []);
@@ -517,6 +611,7 @@ export function App() {
       ...prev,
       collection_id: collectionId,
       folder_id: null,
+      rel_path_prefix: null,
       offset: 0,
     }));
   }, []);
@@ -535,6 +630,7 @@ export function App() {
     setQuery((prev) => ({
       ...prev,
       kinds: kindsForTab(tab),
+      rel_path_prefix: null,
       offset: 0,
     }));
   }, []);
@@ -547,14 +643,21 @@ export function App() {
     void saveSettings(nextSettings).catch(() => {});
   }, [settings, theme]);
 
+  const handleToggleLanguage = useCallback(() => {
+    const nextLang: AppLanguage = settings.language === "en" ? "id" : "en";
+    const nextSettings: AppSettings = { ...settings, language: nextLang };
+    setSettings(nextSettings);
+    void saveSettings(nextSettings).catch(() => {});
+  }, [settings]);
+
   const handleToggleHoverAudio = useCallback(() => {
     const nextHover = !settings.hover_audio;
     const nextSettings: AppSettings = { ...settings, hover_audio: nextHover };
     setSettings(nextSettings);
     audioPlayer.setHoverEnabled(nextHover);
     void saveSettings(nextSettings).catch(() => {});
-    showToast(nextHover ? "Putar hover aktif" : "Putar hover dimatikan");
-  }, [settings, showToast]);
+    showToast(nextHover ? t.toasts.hoverOn : t.toasts.hoverOff);
+  }, [settings, showToast, t.toasts.hoverOff, t.toasts.hoverOn]);
 
   const handleAddFolder = useCallback(async () => {
     if (!inDesktop) {
@@ -563,7 +666,7 @@ export function App() {
         `Proyek ${folders.length + 1}`
       );
       await loadLibraryMeta();
-      showToast(`Folder ${demoFolder.label} ditambahkan (pratinjau)`);
+      showToast(t.toasts.folderAddedPreview(demoFolder.label));
       return;
     }
     setBusy(true);
@@ -574,7 +677,7 @@ export function App() {
       const added = await addWatchedFolder(picked);
       await loadLibraryMeta();
       await runSearch(queryRef.current);
-      showToast(`Folder ${added.label} ditambahkan`);
+      showToast(t.toasts.folderAdded(added.label));
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -584,7 +687,51 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, [folders.length, inDesktop, loadLibraryMeta, runSearch, showToast]);
+  }, [folders.length, inDesktop, loadLibraryMeta, runSearch, showToast, t]);
+
+  const handleScaffoldLibrary = useCallback(
+    async (basePath: string, folderName: string) => {
+      setBusy(true);
+      setErrorMsg(null);
+      try {
+        const res = await scaffoldStructuredLibrary(basePath, folderName);
+        setOnboardingOpen(false);
+        await loadLibraryMeta();
+        await runSearch(queryRef.current);
+        showToast(t.toasts.libraryScaffolded(res.folder.label));
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Gagal membuat pustaka terstruktur"
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [loadLibraryMeta, runSearch, showToast, t]
+  );
+
+  const handleConnectExistingFromOnboarding = useCallback(async () => {
+    const nextSettings: AppSettings = {
+      ...settings,
+      onboarding_dismissed: true,
+    };
+    setSettings(nextSettings);
+    await saveSettings(nextSettings).catch(() => {});
+    setOnboardingOpen(false);
+    await handleAddFolder();
+  }, [handleAddFolder, settings]);
+
+  const handleSkipOnboarding = useCallback(async () => {
+    const nextSettings: AppSettings = {
+      ...settings,
+      onboarding_dismissed: true,
+    };
+    setSettings(nextSettings);
+    await saveSettings(nextSettings).catch(() => {});
+    setOnboardingOpen(false);
+  }, [settings]);
 
   const handleRescanFolder = useCallback(
     async (folderId?: number) => {
@@ -594,18 +741,16 @@ export function App() {
         await triggerRescan(folderId ?? null);
         await loadLibraryMeta();
         await runSearch(queryRef.current);
-        showToast("Pemindaian ulang selesai");
+        showToast(t.toasts.rescanDone);
       } catch (err) {
         setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : "Gagal memindai ulang folder"
+          err instanceof Error ? err.message : "Gagal memindai ulang folder"
         );
       } finally {
         setBusy(false);
       }
     },
-    [loadLibraryMeta, runSearch, showToast]
+    [loadLibraryMeta, runSearch, showToast, t]
   );
 
   const handleRemoveFolder = useCallback(
@@ -619,7 +764,7 @@ export function App() {
         }
         await loadLibraryMeta();
         await runSearch(queryRef.current);
-        showToast("Folder dilepas dari indeks");
+        showToast(t.toasts.folderRemoved);
       } catch (err) {
         setErrorMsg(
           err instanceof Error
@@ -630,7 +775,7 @@ export function App() {
         setBusy(false);
       }
     },
-    [loadLibraryMeta, runSearch, showToast]
+    [loadLibraryMeta, runSearch, showToast, t]
   );
 
   const handleSelectAsset = useCallback(
@@ -695,7 +840,7 @@ export function App() {
       const clean = rawName.trim();
       if (!clean || assetIds.length === 0) return;
       let existing = tags.find(
-        (t) => t.name.toLowerCase() === clean.toLowerCase()
+        (item) => item.name.toLowerCase() === clean.toLowerCase()
       );
       let updatedTags = tags;
       if (!existing) {
@@ -705,7 +850,7 @@ export function App() {
           color_hex: null,
         });
         existing = updatedTags.find(
-          (t) => t.name.toLowerCase() === clean.toLowerCase()
+          (item) => item.name.toLowerCase() === clean.toLowerCase()
         );
       }
       if (existing) {
@@ -720,9 +865,9 @@ export function App() {
       if (selectedIdsRef.current.length === 1) {
         await refreshSingleDetail(selectedIdsRef.current[0]);
       }
-      showToast(`Tag #${clean} ditambahkan`);
+      showToast(t.toasts.tagAdded(clean));
     },
-    [refreshSingleDetail, runSearch, showToast, tags]
+    [refreshSingleDetail, runSearch, showToast, t, tags]
   );
 
   const handleDetachTag = useCallback(
@@ -750,9 +895,9 @@ export function App() {
         query_json: queryJson,
       });
       setCollections(next);
-      showToast(`Koleksi ${name} dibuat`);
+      showToast(t.toasts.collectionCreated(name));
     },
-    [showToast]
+    [showToast, t]
   );
 
   const handleDeleteCollection = useCallback(
@@ -765,9 +910,9 @@ export function App() {
       if (queryRef.current.collection_id === collectionId) {
         setQuery((prev) => ({ ...prev, collection_id: null }));
       }
-      showToast("Koleksi dihapus");
+      showToast(t.toasts.collectionDeleted);
     },
-    [showToast]
+    [showToast, t]
   );
 
   const handleToggleAssetCollection = useCallback(
@@ -794,9 +939,9 @@ export function App() {
         asset_ids: selectedIds,
       });
       setCollections(next);
-      showToast(`${selectedIds.length} aset masuk ke koleksi`);
+      showToast(t.toasts.addedToCollection(selectedIds.length));
     },
-    [selectedIds, showToast]
+    [selectedIds, showToast, t]
   );
 
   const handleCopyFiles = useCallback(
@@ -805,9 +950,7 @@ export function App() {
       try {
         const count = await copyAssetsToClipboard(assetIds);
         showToast(
-          count > 0
-            ? `${count} berkas disalin ke clipboard`
-            : "Tidak ada berkas tersedia untuk disalin"
+          count > 0 ? t.toasts.filesCopied(count) : t.toasts.noFilesToCopy
         );
       } catch (err) {
         setErrorMsg(
@@ -815,7 +958,7 @@ export function App() {
         );
       }
     },
-    [showToast]
+    [showToast, t]
   );
 
   const handleCopyPath = useCallback(
@@ -827,9 +970,9 @@ export function App() {
       } catch {
         // Clipboard API may reject outside secure contexts.
       }
-      showToast("Jalur berkas disalin");
+      showToast(t.toasts.pathCopied);
     },
-    [showToast]
+    [showToast, t]
   );
 
   const handleStartNativeDrag = useCallback(
@@ -839,10 +982,13 @@ export function App() {
       try {
         const result = await startNativeDrag(assetIds);
         if (result.status === "no_valid_files") {
-          showToast("Berkas luring tidak dapat diseret keluar");
+          showToast(t.toasts.offlineCannotDrag);
         } else if (result.skipped_missing > 0) {
           showToast(
-            `${result.dragged_count} berkas diseret (${result.skipped_missing} luring dilewati)`
+            t.toasts.draggedWithSkipped(
+              result.dragged_count,
+              result.skipped_missing
+            )
           );
         }
       } catch (err) {
@@ -853,39 +999,66 @@ export function App() {
         internalDragActiveRef.current = false;
       }
     },
-    [showToast]
+    [showToast, t]
   );
 
   const handleDragHint = useCallback(() => {
-    showToast("Tahan dan seret tombol ini atau kartu aset ke aplikasi target");
-  }, [showToast]);
+    showToast(t.toasts.dragHint);
+  }, [showToast, t]);
 
   const handleRevealExplorer = useCallback(
     async (assetId: number) => {
       await revealInExplorer(assetId);
       if (!inDesktop) {
-        showToast("Explorer native aktif di aplikasi desktop");
+        showToast(t.toasts.desktopOnlyExplorer);
       }
     },
-    [inDesktop, showToast]
+    [inDesktop, showToast, t]
   );
 
   const handleOpenDefaultApp = useCallback(
     async (assetId: number) => {
       await openDefaultApp(assetId);
       if (!inDesktop) {
-        showToast("Buka aplikasi bawaan aktif di aplikasi desktop");
+        showToast(t.toasts.desktopOnlyOpen);
       }
     },
-    [inDesktop, showToast]
+    [inDesktop, showToast, t]
   );
 
   const handleReextractAsset = useCallback(
     async (assetId: number) => {
       await reextractAsset(assetId);
-      showToast("Ekstraksi ulang dijadwalkan");
+      showToast(t.toasts.reextractScheduled);
     },
-    [showToast]
+    [showToast, t]
+  );
+
+  const handleSetLutSpace = useCallback(
+    async (assetId: number, space: LutSpace) => {
+      const updated = await setLutSpace(assetId, space);
+      setDetail(updated);
+      setLutSampleVersion((v) => v + 1);
+      await loadLibraryMeta();
+      await runSearch(queryRef.current);
+      showToast(
+        t.toasts.lutSpaceUpdated(space === "log" ? "LOG" : "REC.709")
+      );
+    },
+    [loadLibraryMeta, runSearch, showToast, t]
+  );
+
+  const handleSetAssetAsLutSample = useCallback(
+    async (assetId: number, space: LutSpace) => {
+      const resp = await setAssetAsLutSample(assetId, space);
+      setSettings(resp.settings);
+      setFfmpegStatus(resp.ffmpeg_status);
+      setLutSampleVersion((v) => v + 1);
+      showToast(
+        t.toasts.samplePhotoUpdated(space === "log" ? "Log" : "Rec.709")
+      );
+    },
+    [showToast, t]
   );
 
   const handleSaveSettings = useCallback(
@@ -895,14 +1068,38 @@ export function App() {
       setFfmpegStatus(resp.ffmpeg_status);
       setTheme(resp.settings.theme);
       setLutSampleVersion((v) => v + 1);
-      showToast("Pengaturan tersimpan");
+      showToast(t.toasts.settingsSaved);
     },
-    [showToast]
+    [showToast, t]
+  );
+
+  const handleRecheckFfmpeg = useCallback(
+    async (ffmpegDirOrExe?: string | null) => {
+      const resp = await recheckFfmpeg(ffmpegDirOrExe);
+      setSettings(resp.settings);
+      setFfmpegStatus(resp.ffmpeg_status);
+      if (resp.ffmpeg_status.available) {
+        showToast(
+          t.toasts.ffmpegRecheckedOk(resp.ffmpeg_status.version ?? "FFmpeg")
+        );
+      } else {
+        showToast(t.toasts.ffmpegRecheckedMissing);
+      }
+    },
+    [showToast, t]
   );
 
   const handleUpdateLutSamplePath = useCallback(
-    (path: string | null) => {
-      const next: AppSettings = { ...settings, lut_sample_path: path };
+    (path: string | null, space: LutSpace) => {
+      const next: AppSettings = {
+        ...settings,
+        lut_sample_preset: path ? "custom" : "daylight",
+        lut_sample_rec709_path:
+          space === "rec709" ? path : settings.lut_sample_rec709_path,
+        lut_sample_path: space === "rec709" ? path : settings.lut_sample_path,
+        lut_sample_log_path:
+          space === "log" ? path : settings.lut_sample_log_path,
+      };
       void handleSaveSettings(next);
     },
     [handleSaveSettings, settings]
@@ -919,12 +1116,25 @@ export function App() {
     void prioritizeThumbnails(ids).catch(() => {});
   }, []);
 
+  const handleRefreshAfterTool = useCallback(
+    async (message: string) => {
+      await loadLibraryMeta();
+      await runSearch(queryRef.current);
+      showToast(message);
+    },
+    [loadLibraryMeta, runSearch, showToast]
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       handleGlobalKeyDown(event, {
         isModalOpen: () =>
           quickLookId !== null ||
           settingsOpen ||
+          onboardingOpen ||
+          lutCompareOpen ||
+          organizerOpen ||
+          duplicatesOpen ||
           collectionModalOpen ||
           batchModalMode !== null,
         onFocusSearch: () => {
@@ -986,9 +1196,7 @@ export function App() {
         },
         onCopyPath: () => {
           if (selectedAssets.length > 0) {
-            void handleCopyPath(
-              selectedAssets.map((a) => a.path).join("\n")
-            );
+            void handleCopyPath(selectedAssets.map((a) => a.path).join("\n"));
           }
         },
         onRevealExplorer: () => {
@@ -1002,6 +1210,14 @@ export function App() {
         onEscape: () => {
           if (quickLookId !== null) {
             setQuickLookId(null);
+          } else if (lutCompareOpen) {
+            setLutCompareOpen(false);
+          } else if (organizerOpen) {
+            setOrganizerOpen(false);
+          } else if (duplicatesOpen) {
+            setDuplicatesOpen(false);
+          } else if (onboardingOpen) {
+            setOnboardingOpen(false);
           } else if (batchModalMode !== null) {
             setBatchModalMode(null);
           } else if (collectionModalOpen) {
@@ -1021,11 +1237,15 @@ export function App() {
     assets,
     batchModalMode,
     collectionModalOpen,
+    duplicatesOpen,
     gridColumns,
     handleCopyFiles,
     handleCopyPath,
     handleRevealExplorer,
     handleUpdateMeta,
+    lutCompareOpen,
+    onboardingOpen,
+    organizerOpen,
     quickLookId,
     selectedAssets,
     selectedIds,
@@ -1033,256 +1253,328 @@ export function App() {
   ]);
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <TopBar
-        theme={theme}
-        inDesktop={inDesktop}
-        searchText={searchInput}
-        searchInputRef={searchInputRef}
-        activeTab={activeTab}
-        fontSampleText={fontSampleText}
-        fontSampleSize={fontSampleSize}
-        cardSize={cardSize}
-        hoverAudio={settings.hover_audio}
-        filterBarOpen={filterBarOpen}
-        activeFilterCount={activeFilterCount}
-        inspectorOpen={inspectorOpen}
-        onSearchChange={setSearchInput}
-        onTabChange={handleTabChange}
-        onFontSampleTextChange={setFontSampleText}
-        onFontSampleSizeChange={setFontSampleSize}
-        onCardSizeChange={setCardSize}
-        onToggleHoverAudio={handleToggleHoverAudio}
-        onToggleTheme={handleToggleTheme}
-        onToggleFilterBar={() => setFilterBarOpen((o) => !o)}
-        onToggleInspector={() => setInspectorOpen((o) => !o)}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+    <I18nContext.Provider value={{ lang, t }}>
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <TopBar
+          theme={theme}
+          language={lang}
+          inDesktop={inDesktop}
+          searchText={searchInput}
+          searchInputRef={searchInputRef}
+          activeTab={activeTab}
+          fontSampleText={fontSampleText}
+          fontSampleSize={fontSampleSize}
+          cardSize={cardSize}
+          hoverAudio={settings.hover_audio}
+          filterBarOpen={filterBarOpen}
+          activeFilterCount={activeFilterCount}
+          inspectorOpen={inspectorOpen}
+          onSearchChange={setSearchInput}
+          onTabChange={handleTabChange}
+          onFontSampleTextChange={setFontSampleText}
+          onFontSampleSizeChange={setFontSampleSize}
+          onCardSizeChange={setCardSize}
+          onToggleHoverAudio={handleToggleHoverAudio}
+          onToggleLanguage={handleToggleLanguage}
+          onToggleTheme={handleToggleTheme}
+          onToggleFilterBar={() => setFilterBarOpen((o) => !o)}
+          onToggleInspector={() => setInspectorOpen((o) => !o)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          activeScope={activeScope}
-          activeFolderId={query.folder_id ?? null}
-          activeCollectionId={query.collection_id ?? null}
-          activeTagIds={query.tag_ids ?? []}
-          totalAllAssets={totalAllAssets}
-          facets={facets}
-          folders={folders}
-          collections={collections}
-          tags={tags}
-          indexProgress={indexProgress}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            activeScope={activeScope}
+            activeFolderId={query.folder_id ?? null}
+            activeCollectionId={query.collection_id ?? null}
+            activeTagIds={query.tag_ids ?? []}
+            activeRelPathPrefix={query.rel_path_prefix ?? null}
+            activePackName={query.pack_name ?? null}
+            activeKinds={query.kinds ?? []}
+            totalAllAssets={totalAllAssets}
+            facets={facets}
+            categoryTree={categoryTree}
+            folders={folders}
+            collections={collections}
+            tags={tags}
+            indexProgress={indexProgress}
+            busy={busy}
+            onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+            onSelectScope={handleSelectScope}
+            onSelectCategoryBranch={handleSelectCategoryBranch}
+            onSelectPack={handleSelectPack}
+            onSelectFolder={handleSelectFolder}
+            onAddFolder={() => void handleAddFolder()}
+            onRescanFolder={(id) => void handleRescanFolder(id)}
+            onRemoveFolder={(id) => void handleRemoveFolder(id)}
+            onSelectCollection={handleSelectCollection}
+            onOpenCreateCollection={() => setCollectionModalOpen(true)}
+            onDeleteCollection={(id) => void handleDeleteCollection(id)}
+            onToggleTagFilter={handleToggleTagFilter}
+            onOpenOrganizer={() => setOrganizerOpen(true)}
+            onOpenDuplicates={() => setDuplicatesOpen(true)}
+          />
+
+          <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <h1 className="sr-only">{t.appHeading}</h1>
+
+            <FilterBar
+              open={filterBarOpen}
+              query={query}
+              tags={tags}
+              totalResults={totalAssets}
+              onPatchQuery={handlePatchQuery}
+              onResetFilters={handleResetFilters}
+            />
+
+            <AssetGrid
+              assets={assets}
+              total={totalAssets}
+              loading={loading}
+              loadingMore={loadingMore}
+              hasMore={hasMore}
+              errorMsg={errorMsg}
+              hasFolders={folders.length > 0}
+              selectedIds={selectedIds}
+              cardSize={cardSize}
+              fontSampleText={fontSampleText}
+              fontSampleSize={fontSampleSize}
+              ffmpegAvailable={ffmpegStatus.available}
+              lutSamplePreset={settings.lut_sample_preset}
+              lutSampleVersion={lutSampleVersion}
+              onColumnsChange={setGridColumns}
+              onSelectAsset={handleSelectAsset}
+              onClearSelection={() => setSelectedIds([])}
+              onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
+              onToggleFavorite={(asset) =>
+                void handleUpdateMeta([asset.id], {
+                  is_favorite: !asset.is_favorite,
+                })
+              }
+              onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
+              onPrioritizeThumbnails={handlePrioritize}
+              onLoadMore={() => void handleLoadMore()}
+              onAddFolder={() => void handleAddFolder()}
+              onOpenOnboarding={() => setOnboardingOpen(true)}
+              onResetFilters={handleResetFilters}
+              onRetry={() => void runSearch(query)}
+              onCopyFontFamily={(fam) => showToast(t.toasts.fontCopied(fam))}
+            />
+          </main>
+
+          {inspectorOpen && (
+            <InspectorPanel
+              selectedAssets={selectedAssets}
+              detail={detail}
+              loadingDetail={loadingDetail}
+              allTags={tags}
+              allCollections={collections}
+              lutSamplePreset={settings.lut_sample_preset}
+              lutSampleVersion={lutSampleVersion}
+              tagInputRef={tagInputRef}
+              onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
+              onOpenLutCompare={() => setLutCompareOpen(true)}
+              onOpenDefaultApp={(id) => void handleOpenDefaultApp(id)}
+              onRevealExplorer={(id) => void handleRevealExplorer(id)}
+              onCopyFiles={(ids) => void handleCopyFiles(ids)}
+              onCopyPath={(p) => void handleCopyPath(p)}
+              onReextractAsset={(id) => void handleReextractAsset(id)}
+              onSetLutSpace={(id, space) => void handleSetLutSpace(id, space)}
+              onSetAssetAsLutSample={(id, space) =>
+                void handleSetAssetAsLutSample(id, space)
+              }
+              onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
+              onDragHint={handleDragHint}
+              onSetRating={(ids, rating) =>
+                void handleUpdateMeta(ids, { rating })
+              }
+              onToggleFavorite={(ids, nextFav) =>
+                void handleUpdateMeta(ids, { is_favorite: nextFav })
+              }
+              onSaveNotes={(id, notes) =>
+                void handleUpdateMeta([id], { notes })
+              }
+              onAttachTagByName={(ids, name) =>
+                void handleAttachTagByName(ids, name)
+              }
+              onDetachTag={(ids, tagId) => void handleDetachTag(ids, tagId)}
+              onToggleAssetCollection={(colId, assetId, attached) =>
+                void handleToggleAssetCollection(colId, assetId, attached)
+              }
+              onSearchSimilarColor={(hex) => {
+                setFilterBarOpen(true);
+                handlePatchQuery({
+                  color_hex: hex,
+                  color_tolerance: 28,
+                  sort_by: "color_distance",
+                });
+              }}
+              onOpenBatchTagModal={() => setBatchModalMode("tag")}
+            />
+          )}
+        </div>
+
+        {externalDropHover && (
+          <div
+            aria-live="polite"
+            className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded-[var(--radius-panel)] border-2 border-dashed border-[var(--accent-ink)] bg-[var(--bg-canvas)]/90"
+          >
+            <div className="flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4 text-center">
+              <FolderPlus
+                size={24}
+                strokeWidth={1.5}
+                className="text-[var(--accent-ink)]"
+                aria-hidden="true"
+              />
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                {t.dropFolderTitle}
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {t.dropFolderSubtitle}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <BatchActionBar
+          selectedCount={selectedIds.length}
+          canCompareLuts={canCompareLuts}
+          onOpenLutCompare={() => setLutCompareOpen(true)}
+          onOpenTagModal={() => setBatchModalMode("tag")}
+          onOpenCollectionModal={() => setBatchModalMode("collection")}
+          onToggleFavorite={() => {
+            const nextFav = !selectedAssets.every((a) => a.is_favorite);
+            void handleUpdateMeta(selectedIds, { is_favorite: nextFav });
+          }}
+          onCopyFiles={() => void handleCopyFiles(selectedIds)}
+          onStartDrag={() => void handleStartNativeDrag(selectedIds)}
+          onDragHint={handleDragHint}
+          onClearSelection={() => setSelectedIds([])}
+        />
+
+        <QuickLookModal
+          asset={quickLookAsset}
+          hasPrev={quickLookIndex > 0}
+          hasNext={quickLookIndex >= 0 && quickLookIndex < assets.length - 1}
+          lutSamplePreset={settings.lut_sample_preset}
+          lutSampleRec709Path={settings.lut_sample_rec709_path}
+          lutSampleLogPath={settings.lut_sample_log_path}
+          lutSampleVersion={lutSampleVersion}
+          fontSampleText={fontSampleText}
+          onClose={() => setQuickLookId(null)}
+          onPrev={() => {
+            if (quickLookIndex > 0) {
+              const prev = assets[quickLookIndex - 1];
+              setQuickLookId(prev.id);
+              setSelectedIds([prev.id]);
+            }
+          }}
+          onNext={() => {
+            if (quickLookIndex >= 0 && quickLookIndex < assets.length - 1) {
+              const next = assets[quickLookIndex + 1];
+              setQuickLookId(next.id);
+              setSelectedIds([next.id]);
+            }
+          }}
+          onToggleFavorite={(asset) =>
+            void handleUpdateMeta([asset.id], {
+              is_favorite: !asset.is_favorite,
+            })
+          }
+          onOpenDefaultApp={(id) => void handleOpenDefaultApp(id)}
+          onRevealExplorer={(id) => void handleRevealExplorer(id)}
+          onUpdateLutSamplePath={handleUpdateLutSamplePath}
+          onNotify={showToast}
+        />
+
+        <LutCompareModal
+          open={lutCompareOpen}
+          assets={selectedAssets}
+          lutSamplePreset={settings.lut_sample_preset}
+          lutSampleRec709Path={settings.lut_sample_rec709_path}
+          lutSampleLogPath={settings.lut_sample_log_path}
+          lutSampleVersion={lutSampleVersion}
+          onClose={() => setLutCompareOpen(false)}
+          onSetRating={(id, rating) => void handleUpdateMeta([id], { rating })}
+          onToggleFavorite={(asset) =>
+            void handleUpdateMeta([asset.id], {
+              is_favorite: !asset.is_favorite,
+            })
+          }
+        />
+
+        <OnboardingModal
+          open={onboardingOpen}
           busy={busy}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-          onSelectScope={handleSelectScope}
-          onSelectFolder={handleSelectFolder}
+          onClose={() => setOnboardingOpen(false)}
+          onScaffoldLibrary={handleScaffoldLibrary}
+          onConnectExisting={handleConnectExistingFromOnboarding}
+          onSkip={handleSkipOnboarding}
+        />
+
+        <OrganizerModal
+          open={organizerOpen}
+          folders={folders}
+          onClose={() => setOrganizerOpen(false)}
+          onCompleted={handleRefreshAfterTool}
+        />
+
+        <DuplicatesModal
+          open={duplicatesOpen}
+          onClose={() => setDuplicatesOpen(false)}
+          onTrashed={handleRefreshAfterTool}
+        />
+
+        <SettingsModal
+          open={settingsOpen}
+          settings={settings}
+          ffmpegStatus={ffmpegStatus}
+          folders={folders}
+          cacheStats={cacheStats}
+          lutSampleVersion={lutSampleVersion}
+          busy={busy}
+          onClose={() => setSettingsOpen(false)}
+          onSaveSettings={handleSaveSettings}
+          onRecheckFfmpeg={handleRecheckFfmpeg}
           onAddFolder={() => void handleAddFolder()}
           onRescanFolder={(id) => void handleRescanFolder(id)}
           onRemoveFolder={(id) => void handleRemoveFolder(id)}
-          onSelectCollection={handleSelectCollection}
-          onOpenCreateCollection={() => setCollectionModalOpen(true)}
-          onDeleteCollection={(id) => void handleDeleteCollection(id)}
-          onToggleTagFilter={handleToggleTagFilter}
+          onPurgeCache={handlePurgeCache}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <h1 className="sr-only">Pustaka Aset AssetDeck</h1>
+        <CollectionModal
+          open={collectionModalOpen}
+          currentQuery={query}
+          onClose={() => setCollectionModalOpen(false)}
+          onCreate={(name, isSmart, qJson) =>
+            void handleCreateCollection(name, isSmart, qJson)
+          }
+        />
 
-          <FilterBar
-            open={filterBarOpen}
-            query={query}
-            tags={tags}
-            totalResults={totalAssets}
-            onPatchQuery={handlePatchQuery}
-            onResetFilters={handleResetFilters}
-          />
+        <BatchTagModal
+          mode={batchModalMode}
+          selectedCount={selectedIds.length}
+          tags={tags}
+          collections={collections}
+          onClose={() => setBatchModalMode(null)}
+          onAttachTag={(tagName) =>
+            void handleAttachTagByName(selectedIds, tagName)
+          }
+          onAddToCollection={(colId) => void handleBatchAddToCollection(colId)}
+        />
 
-          <AssetGrid
-            assets={assets}
-            total={totalAssets}
-            loading={loading}
-            loadingMore={loadingMore}
-            hasMore={hasMore}
-            errorMsg={errorMsg}
-            hasFolders={folders.length > 0}
-            selectedIds={selectedIds}
-            cardSize={cardSize}
-            fontSampleText={fontSampleText}
-            fontSampleSize={fontSampleSize}
-            ffmpegAvailable={ffmpegStatus.available}
-            onColumnsChange={setGridColumns}
-            onSelectAsset={handleSelectAsset}
-            onClearSelection={() => setSelectedIds([])}
-            onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
-            onToggleFavorite={(asset) =>
-              void handleUpdateMeta([asset.id], {
-                is_favorite: !asset.is_favorite,
-              })
-            }
-            onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
-            onPrioritizeThumbnails={handlePrioritize}
-            onLoadMore={() => void handleLoadMore()}
-            onAddFolder={() => void handleAddFolder()}
-            onResetFilters={handleResetFilters}
-            onRetry={() => void runSearch(query)}
-            onCopyFontFamily={(fam) => showToast(`Font ${fam} disalin`)}
-          />
-        </main>
-
-        {inspectorOpen && (
-          <InspectorPanel
-            selectedAssets={selectedAssets}
-            detail={detail}
-            loadingDetail={loadingDetail}
-            allTags={tags}
-            allCollections={collections}
-            tagInputRef={tagInputRef}
-            onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
-            onOpenDefaultApp={(id) => void handleOpenDefaultApp(id)}
-            onRevealExplorer={(id) => void handleRevealExplorer(id)}
-            onCopyFiles={(ids) => void handleCopyFiles(ids)}
-            onCopyPath={(p) => void handleCopyPath(p)}
-            onReextractAsset={(id) => void handleReextractAsset(id)}
-            onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
-            onDragHint={handleDragHint}
-            onSetRating={(ids, rating) =>
-              void handleUpdateMeta(ids, { rating })
-            }
-            onToggleFavorite={(ids, nextFav) =>
-              void handleUpdateMeta(ids, { is_favorite: nextFav })
-            }
-            onSaveNotes={(id, notes) => void handleUpdateMeta([id], { notes })}
-            onAttachTagByName={(ids, name) =>
-              void handleAttachTagByName(ids, name)
-            }
-            onDetachTag={(ids, tagId) => void handleDetachTag(ids, tagId)}
-            onToggleAssetCollection={(colId, assetId, attached) =>
-              void handleToggleAssetCollection(colId, assetId, attached)
-            }
-            onSearchSimilarColor={(hex) => {
-              setFilterBarOpen(true);
-              handlePatchQuery({
-                color_hex: hex,
-                color_tolerance: 28,
-                sort_by: "color_distance",
-              });
-            }}
-            onOpenBatchTagModal={() => setBatchModalMode("tag")}
-          />
+        {toastMsg && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-4 bottom-4 z-50 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-floating)]"
+          >
+            {toastMsg}
+          </div>
         )}
       </div>
-
-      {externalDropHover && (
-        <div
-          aria-live="polite"
-          className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded-[var(--radius-panel)] border-2 border-dashed border-[var(--accent-ink)] bg-[var(--bg-canvas)]/90"
-        >
-          <div className="flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4 text-center">
-            <FolderPlus
-              size={24}
-              strokeWidth={1.5}
-              className="text-[var(--accent-ink)]"
-              aria-hidden="true"
-            />
-            <p className="text-sm font-medium text-[var(--text-primary)]">
-              Lepaskan folder untuk menambahkannya ke pustaka
-            </p>
-            <p className="text-xs text-[var(--text-muted)]">
-              Berkas sumber tidak disalin atau dipindahkan
-            </p>
-          </div>
-        </div>
-      )}
-
-      <BatchActionBar
-        selectedCount={selectedIds.length}
-        onOpenTagModal={() => setBatchModalMode("tag")}
-        onOpenCollectionModal={() => setBatchModalMode("collection")}
-        onToggleFavorite={() => {
-          const nextFav = !selectedAssets.every((a) => a.is_favorite);
-          void handleUpdateMeta(selectedIds, { is_favorite: nextFav });
-        }}
-        onCopyFiles={() => void handleCopyFiles(selectedIds)}
-        onStartDrag={() => void handleStartNativeDrag(selectedIds)}
-        onDragHint={handleDragHint}
-        onClearSelection={() => setSelectedIds([])}
-      />
-
-      <QuickLookModal
-        asset={quickLookAsset}
-        hasPrev={quickLookIndex > 0}
-        hasNext={quickLookIndex >= 0 && quickLookIndex < assets.length - 1}
-        lutSamplePath={settings.lut_sample_path}
-        lutSampleVersion={lutSampleVersion}
-        fontSampleText={fontSampleText}
-        onClose={() => setQuickLookId(null)}
-        onPrev={() => {
-          if (quickLookIndex > 0) {
-            const prev = assets[quickLookIndex - 1];
-            setQuickLookId(prev.id);
-            setSelectedIds([prev.id]);
-          }
-        }}
-        onNext={() => {
-          if (quickLookIndex >= 0 && quickLookIndex < assets.length - 1) {
-            const next = assets[quickLookIndex + 1];
-            setQuickLookId(next.id);
-            setSelectedIds([next.id]);
-          }
-        }}
-        onToggleFavorite={(asset) =>
-          void handleUpdateMeta([asset.id], { is_favorite: !asset.is_favorite })
-        }
-        onOpenDefaultApp={(id) => void handleOpenDefaultApp(id)}
-        onRevealExplorer={(id) => void handleRevealExplorer(id)}
-        onUpdateLutSamplePath={handleUpdateLutSamplePath}
-      />
-
-      <SettingsModal
-        open={settingsOpen}
-        settings={settings}
-        ffmpegStatus={ffmpegStatus}
-        folders={folders}
-        cacheStats={cacheStats}
-        busy={busy}
-        onClose={() => setSettingsOpen(false)}
-        onSaveSettings={handleSaveSettings}
-        onAddFolder={() => void handleAddFolder()}
-        onRescanFolder={(id) => void handleRescanFolder(id)}
-        onRemoveFolder={(id) => void handleRemoveFolder(id)}
-        onPurgeCache={handlePurgeCache}
-      />
-
-      <CollectionModal
-        open={collectionModalOpen}
-        currentQuery={query}
-        onClose={() => setCollectionModalOpen(false)}
-        onCreate={(name, isSmart, qJson) =>
-          void handleCreateCollection(name, isSmart, qJson)
-        }
-      />
-
-      <BatchTagModal
-        mode={batchModalMode}
-        selectedCount={selectedIds.length}
-        tags={tags}
-        collections={collections}
-        onClose={() => setBatchModalMode(null)}
-        onAttachTag={(tagName) =>
-          void handleAttachTagByName(selectedIds, tagName)
-        }
-        onAddToCollection={(colId) => void handleBatchAddToCollection(colId)}
-      />
-
-      {toastMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed right-4 bottom-4 z-50 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-floating)]"
-        >
-          {toastMsg}
-        </div>
-      )}
-    </div>
+    </I18nContext.Provider>
   );
 }

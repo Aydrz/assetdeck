@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CloudOff, Film, Star } from "lucide-react";
+import { AlertCircle, CloudOff, Film, Star } from "lucide-react";
 import {
   computeScrubBackgroundPositionX,
   computeScrubFrameIndex,
@@ -7,6 +7,7 @@ import {
   formatDimensions,
   formatDurationMs,
 } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import { resolveSpriteSrc, resolveThumbSrc } from "../../lib/ipc";
 import type { CardCommonProps } from "./MediaCard";
 
@@ -23,6 +24,7 @@ export function VideoCard({
   onToggleFavorite,
   onPointerDragStart,
 }: VideoCardProps) {
+  const { lang, t } = useI18n();
   const frameRef = useRef<HTMLDivElement | null>(null);
   const [scrubRatio, setScrubRatio] = useState<number | null>(null);
 
@@ -47,7 +49,10 @@ export function VideoCard({
     if (!el || !hasSprite) return;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const ratio = Math.min(0.999, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const ratio = Math.min(
+      0.999,
+      Math.max(0, (e.clientX - rect.left) / rect.width)
+    );
     setScrubRatio(ratio);
   }
 
@@ -104,22 +109,29 @@ export function VideoCard({
             draggable={false}
             className="h-full w-full object-cover"
           />
+        ) : asset.index_status === "error" ? (
+          <div className="flex flex-col items-center gap-1.5 px-3 text-center text-[var(--status-err)]">
+            <AlertCircle size={20} strokeWidth={1.5} aria-hidden="true" />
+            <span className="line-clamp-2 text-[11px]" title={asset.error_msg ?? undefined}>
+              {asset.error_msg ?? t.previewFailed}
+            </span>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-1.5 px-3 text-center text-[var(--text-muted)]">
             <Film size={20} strokeWidth={1.5} aria-hidden="true" />
             <span className="text-[11px]">
               {!ffmpegAvailable
-                ? "Atur FFmpeg di Pengaturan"
+                ? t.setupFfmpegHint
                 : asset.index_status === "pending"
-                  ? "Membuat poster video..."
-                  : "Pratinjau video belum tersedia"}
+                  ? t.creatingVideoPoster
+                  : t.videoPreviewUnavailable}
             </span>
           </div>
         )}
 
         <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1">
           <span
-            className="font-mono-tabular rounded-[4px] px-2 py-0.5 text-xs font-medium"
+            className="font-mono-tabular rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
             style={{
               backgroundColor: "var(--media-scrim)",
               color: "var(--media-scrim-ink)",
@@ -129,13 +141,25 @@ export function VideoCard({
           </span>
           {is4k && (
             <span
-              className="font-mono-tabular rounded-[4px] px-2 py-0.5 text-xs font-medium"
+              className="font-mono-tabular rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium"
               style={{
                 backgroundColor: "var(--media-scrim)",
                 color: "var(--media-scrim-accent)",
               }}
             >
               4K
+            </span>
+          )}
+          {asset.has_alpha && (
+            <span
+              data-testid="video-alpha-badge"
+              className="font-mono-tabular rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--media-scrim)",
+                color: "var(--media-scrim-accent)",
+              }}
+            >
+              ALPHA
             </span>
           )}
         </div>
@@ -150,15 +174,15 @@ export function VideoCard({
               }}
             >
               <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span>Luring</span>
+              <span>{t.offlineBadge}</span>
             </span>
           )}
           <button
             type="button"
             aria-label={
               asset.is_favorite
-                ? `Hapus ${asset.filename} dari favorit`
-                : `Tandai ${asset.filename} sebagai favorit`
+                ? t.removeFavoriteAria(asset.filename)
+                : t.addFavoriteAria(asset.filename)
             }
             aria-pressed={asset.is_favorite}
             onPointerDown={(e) => e.stopPropagation()}
@@ -231,10 +255,9 @@ export function VideoCard({
         </span>
         <div className="font-mono-tabular flex items-center justify-between text-xs text-[var(--text-muted)]">
           <span>
-            {dims ??
-              (!ffmpegAvailable ? "FFmpeg tidak aktif" : "Video")}
+            {dims ?? (!ffmpegAvailable ? t.ffmpegInactive : t.kindNames.video)}
           </span>
-          <span>{formatBytes(asset.size_bytes)}</span>
+          <span>{formatBytes(asset.size_bytes, lang)}</span>
         </div>
       </div>
     </div>

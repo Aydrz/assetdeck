@@ -1,18 +1,73 @@
-import { CloudOff, SlidersHorizontal, Star } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertCircle, CloudOff, SlidersHorizontal, Star } from "lucide-react";
 import { formatBytes } from "../../lib/format";
-import { resolveThumbSrc } from "../../lib/ipc";
+import { useI18n } from "../../lib/i18n";
+import {
+  isTauriRuntime,
+  previewLutImageUrl,
+  resolveThumbSrc,
+} from "../../lib/ipc";
+import type { LutSamplePreset } from "../../lib/types";
 import type { CardCommonProps } from "./MediaCard";
+
+export interface LutCardProps extends CardCommonProps {
+  lutSamplePreset?: LutSamplePreset;
+  lutSampleVersion?: number;
+}
 
 export function LutCard({
   asset,
   selected,
+  lutSamplePreset = "daylight",
+  lutSampleVersion = 1,
   onSelect,
   onOpenQuickLook,
   onToggleFavorite,
   onPointerDragStart,
-}: CardCommonProps) {
-  const thumbSrc = resolveThumbSrc(asset);
-  const cubeLabel = asset.lut_size ? `${asset.lut_size}³` : "3D";
+}: LutCardProps) {
+  const { lang, t } = useI18n();
+  const baseThumb = resolveThumbSrc(asset);
+  const [gradedPreviewUrl, setGradedPreviewUrl] = useState<string | null>(null);
+
+  const isPreset = asset.kind === "preset";
+  const lutSpace = asset.lut_space ?? "rec709";
+  const spaceBadge = isPreset ? "XMP" : lutSpace === "log" ? "LOG" : "REC.709";
+  const cubeLabel = isPreset
+    ? "XMP"
+    : asset.lut_size
+      ? `${asset.lut_size}³`
+      : "3D";
+
+  // In browser preview mode, grade the real bundled photo via offscreen canvas.
+  useEffect(() => {
+    if (isTauriRuntime() || asset.index_status === "error") {
+      setGradedPreviewUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void previewLutImageUrl(asset.id, null, 1, lutSamplePreset, lutSpace).then(
+      (res) => {
+        if (!cancelled) {
+          setGradedPreviewUrl(res.url);
+        } else {
+          res.revoke();
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [asset.id, asset.index_status, lutSamplePreset, lutSampleVersion, lutSpace]);
+
+  const thumbSrc = isTauriRuntime()
+    ? baseThumb
+    : gradedPreviewUrl ?? baseThumb;
+
+  const badgeDotColor = isPreset
+    ? "var(--accent-ink)"
+    : lutSpace === "log"
+      ? "var(--media-scrim-warn)"
+      : "var(--media-scrim-accent)";
 
   return (
     <div
@@ -20,7 +75,8 @@ export function LutCard({
       aria-selected={selected}
       tabIndex={0}
       data-asset-id={asset.id}
-      data-asset-kind="lut"
+      data-asset-kind={asset.kind}
+      data-lut-space={lutSpace}
       draggable={false}
       onPointerDown={(e) => onPointerDragStart(asset, e)}
       onClick={(e) => onSelect(asset, e)}
@@ -46,38 +102,66 @@ export function LutCard({
         {thumbSrc ? (
           <img
             src={thumbSrc}
-            alt={`Pratinjau LUT ${asset.filename}`}
+            alt={`${isPreset ? "Preset" : "LUT"} ${asset.filename}`}
             width={360}
             height={225}
             loading="lazy"
             draggable={false}
             className="h-full w-full object-cover"
           />
+        ) : asset.index_status === "error" ? (
+          <div className="flex flex-col items-center gap-1.5 px-3 text-center text-[var(--status-err)]">
+            <AlertCircle size={20} strokeWidth={1.5} aria-hidden="true" />
+            <span className="line-clamp-2 text-[11px]">
+              {asset.error_msg ?? t.previewFailed}
+            </span>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-1.5 text-[var(--text-muted)]">
             <SlidersHorizontal size={20} strokeWidth={1.5} aria-hidden="true" />
             <span className="font-mono-tabular text-[11px]">
               {asset.index_status === "pending"
-                ? "Merender LUT..."
-                : `LUT ${cubeLabel}`}
+                ? isPreset
+                  ? t.renderingPreset
+                  : t.renderingLut
+                : `${isPreset ? "XMP" : "LUT"} ${cubeLabel}`}
             </span>
           </div>
         )}
 
-        <span
-          className="font-mono-tabular pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1.5 rounded-[4px] px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: "var(--media-scrim)",
-            color: "var(--media-scrim-ink)",
-          }}
-        >
+        <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1">
           <span
-            className="h-1.5 w-1.5 rounded-full"
-            style={{ backgroundColor: "var(--media-scrim-accent)" }}
-            aria-hidden="true"
-          />
-          <span>LUT {cubeLabel}</span>
-        </span>
+            data-testid="lut-space-badge"
+            className="font-mono-tabular inline-flex items-center gap-1.5 rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
+            style={{
+              backgroundColor: "var(--media-scrim)",
+              color:
+                lutSpace === "log" && !isPreset
+                  ? "var(--media-scrim-warn)"
+                  : isPreset
+                    ? "var(--media-scrim-ink)"
+                    : "var(--media-scrim-accent)",
+            }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: badgeDotColor }}
+              aria-hidden="true"
+            />
+            <span>{spaceBadge}</span>
+          </span>
+          {!isPreset && asset.lut_size && (
+            <span
+              className="font-mono-tabular rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--media-scrim)",
+                color: "var(--media-scrim-ink)",
+              }}
+            >
+              {cubeLabel}
+            </span>
+          )}
+        </div>
 
         <div className="absolute top-2 right-2 flex items-center gap-1">
           {asset.is_missing && (
@@ -89,15 +173,15 @@ export function LutCard({
               }}
             >
               <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span>Luring</span>
+              <span>{t.offlineBadge}</span>
             </span>
           )}
           <button
             type="button"
             aria-label={
               asset.is_favorite
-                ? `Hapus ${asset.filename} dari favorit`
-                : `Tandai ${asset.filename} sebagai favorit`
+                ? t.removeFavoriteAria(asset.filename)
+                : t.addFavoriteAria(asset.filename)
             }
             aria-pressed={asset.is_favorite}
             onPointerDown={(e) => e.stopPropagation()}
@@ -129,7 +213,7 @@ export function LutCard({
 
         <button
           type="button"
-          aria-label={`Bandingkan Sebelum dan Sesudah untuk ${asset.filename}`}
+          aria-label={t.compareBeforeAfterAria(asset.filename)}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -142,7 +226,7 @@ export function LutCard({
           }}
         >
           <SlidersHorizontal size={12} strokeWidth={1.5} aria-hidden="true" />
-          <span>Bandingkan</span>
+          <span>{t.compareAction}</span>
         </button>
       </div>
 
@@ -155,11 +239,13 @@ export function LutCard({
         </span>
         <div className="font-mono-tabular flex items-center justify-between text-xs text-[var(--text-muted)]">
           <span>
-            {asset.lut_size
-              ? `${asset.lut_size}x${asset.lut_size}x${asset.lut_size}`
-              : "CUBE"}
+            {isPreset
+              ? "Lightroom XMP"
+              : asset.lut_size
+                ? `${asset.lut_size}x${asset.lut_size}x${asset.lut_size}`
+                : "CUBE"}
           </span>
-          <span>{formatBytes(asset.size_bytes)}</span>
+          <span>{formatBytes(asset.size_bytes, lang)}</span>
         </div>
       </div>
     </div>

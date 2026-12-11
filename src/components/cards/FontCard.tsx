@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, CloudOff, Copy, Star } from "lucide-react";
 import { fontLoader } from "../../lib/fontLoader";
+import { useI18n } from "../../lib/i18n";
 import { resolveFileSrc } from "../../lib/ipc";
 import type { CardCommonProps } from "./MediaCard";
 
@@ -21,6 +22,7 @@ export function FontCard({
   onPointerDragStart,
   onCopyFontFamily,
 }: FontCardProps) {
+  const { t } = useI18n();
   const [loadedFamily, setLoadedFamily] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -28,7 +30,7 @@ export function FontCard({
   const displayFamily =
     asset.font_family ?? asset.filename.replace(/\.[^.]+$/, "");
   const displayStyle = asset.font_style ?? asset.ext.toUpperCase();
-  const renderedSample = sampleText.trim() || "Judul Kampanye 2026";
+  const renderedSample = sampleText.trim() || t.fontSampleDefault;
 
   useEffect(() => {
     if (asset.is_missing) return;
@@ -90,12 +92,12 @@ export function FontCard({
           {asset.is_missing && (
             <span className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--status-warn)]">
               <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span>Luring</span>
+              <span>{t.offlineBadge}</span>
             </span>
           )}
           <button
             type="button"
-            aria-label={`Salin nama font ${displayFamily}`}
+            aria-label={t.copyFontAria(displayFamily)}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => void handleCopyFamily(e)}
             className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
@@ -103,12 +105,12 @@ export function FontCard({
             {copied ? (
               <>
                 <Check size={12} strokeWidth={1.5} aria-hidden="true" />
-                <span>Disalin</span>
+                <span>{t.copiedShort}</span>
               </>
             ) : (
               <>
                 <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
-                <span>Salin</span>
+                <span>{t.copyShort}</span>
               </>
             )}
           </button>
@@ -116,8 +118,8 @@ export function FontCard({
             type="button"
             aria-label={
               asset.is_favorite
-                ? `Hapus ${displayFamily} dari favorit`
-                : `Tandai ${displayFamily} sebagai favorit`
+                ? t.removeFavoriteAria(displayFamily)
+                : t.addFavoriteAria(displayFamily)
             }
             aria-pressed={asset.is_favorite}
             onPointerDown={(e) => e.stopPropagation()}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers, Plus, Tag, X } from "lucide-react";
+import { formatCount } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 import { useModalFocusTrap } from "../lib/modalFocus";
 import type { CollectionSummary, TagSummary } from "../lib/types";
 
@@ -22,6 +24,7 @@ export function BatchTagModal({
   onAttachTag,
   onAddToCollection,
 }: BatchTagModalProps) {
+  const { lang, t } = useI18n();
   const [tagDraft, setTagDraft] = useState("");
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -48,7 +51,9 @@ export function BatchTagModal({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label={mode === "tag" ? "Tambah tag massal" : "Masukkan ke koleksi"}
+      aria-label={
+        mode === "tag" ? t.batchTagDialogAria : t.batchCollectionDialogAria
+      }
       tabIndex={-1}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -75,14 +80,14 @@ export function BatchTagModal({
             )}
             <h2 className="text-sm font-medium text-[var(--text-primary)]">
               {mode === "tag"
-                ? `Tag Massal (${selectedCount} aset)`
-                : `Tambah ke Koleksi (${selectedCount} aset)`}
+                ? t.batchTagTitle(selectedCount)
+                : t.batchCollectionTitle(selectedCount)}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup dialog"
+            aria-label={t.closeDialogAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
             <X size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -97,7 +102,7 @@ export function BatchTagModal({
                   htmlFor="batch-tag-input"
                   className="mb-2 block text-xs font-medium text-[var(--text-secondary)]"
                 >
-                  Nama Tag
+                  {t.tagNameLabel}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -106,7 +111,7 @@ export function BatchTagModal({
                     autoFocus
                     value={tagDraft}
                     onChange={(e) => setTagDraft(e.target.value)}
-                    placeholder="Ketik nama tag"
+                    placeholder={t.tagNamePlaceholder}
                     className="h-9 flex-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs text-[var(--text-primary)]"
                   />
                   <button
@@ -115,7 +120,7 @@ export function BatchTagModal({
                     className="inline-flex h-9 items-center gap-1 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-4 text-xs font-medium text-[var(--accent-on-solid)] hover:bg-[var(--accent-solid-hover)] disabled:opacity-40"
                   >
                     <Plus size={14} strokeWidth={1.5} aria-hidden="true" />
-                    <span>Terapkan</span>
+                    <span>{t.applyBtn}</span>
                   </button>
                 </div>
               </div>
@@ -123,20 +128,20 @@ export function BatchTagModal({
               {tags.length > 0 && (
                 <div>
                   <p className="mb-2 text-xs text-[var(--text-muted)]">
-                    Pilih dari tag yang ada
+                    {t.pickExistingTag}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {tags.map((t) => (
+                    {tags.map((tag) => (
                       <button
-                        key={t.id}
+                        key={tag.id}
                         type="button"
                         onClick={() => {
-                          onAttachTag(t.name);
+                          onAttachTag(tag.name);
                           onClose();
                         }}
                         className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                       >
-                        #{t.name}
+                        #{tag.name}
                       </button>
                     ))}
                   </div>
@@ -147,7 +152,7 @@ export function BatchTagModal({
             <div className="space-y-2">
               {manualCollections.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)]">
-                  Belum ada koleksi manual. Buat koleksi baru melalui bilah sisi.
+                  {t.noManualCollections}
                 </p>
               ) : (
                 manualCollections.map((col) => (
@@ -162,7 +167,7 @@ export function BatchTagModal({
                   >
                     <span className="font-medium">{col.name}</span>
                     <span className="font-mono-tabular text-xs text-[var(--text-muted)]">
-                      {col.asset_count} aset
+                      {t.assetsSuffix(formatCount(col.asset_count, lang))}
                     </span>
                   </button>
                 ))

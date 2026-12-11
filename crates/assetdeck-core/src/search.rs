@@ -1,5 +1,5 @@
 use crate::color::hex_to_lab;
-use crate::db::{row_to_asset, Database};
+use crate::db::{row_to_asset, Database, ASSET_SELECT_COLS_ALIASED};
 use crate::models::{
     MissingFilter, OrientationFilter, SearchFacets, SearchPage, SearchQuery, SortBy, TagMatchMode,
 };
@@ -245,6 +245,32 @@ impl Database {
             conditions.push(format!("a.folder_id = ?{}", bind_values.len()));
         }
 
+        if let Some(raw_prefix) = effective
+            .rel_path_prefix
+            .as_deref()
+            .map(|s| s.replace('\\', "/"))
+            .map(|s| s.trim_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+        {
+            bind_values.push(Value::Text(raw_prefix.clone()));
+            let p_eq = bind_values.len();
+            bind_values.push(Value::Text(format!("{raw_prefix}/%")));
+            let p_like = bind_values.len();
+            conditions.push(format!(
+                "(LOWER(a.rel_path) = LOWER(?{p_eq}) OR LOWER(a.rel_path) LIKE LOWER(?{p_like}))"
+            ));
+        }
+
+        if let Some(pack) = effective
+            .pack_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            bind_values.push(Value::Text(pack.to_string()));
+            conditions.push(format!("LOWER(a.pack_name) = LOWER(?{})", bind_values.len()));
+        }
+
         let where_clause = if conditions.is_empty() {
             String::new()
         } else {
@@ -289,11 +315,7 @@ impl Database {
         let p_offset = page_binds.len();
 
         let select_sql = format!(
-            "SELECT a.id, a.folder_id, a.path, a.rel_path, a.filename, a.ext, a.kind,
-                    a.size_bytes, a.mtime_ms, a.width, a.height, a.duration_ms, a.sample_rate,
-                    a.channels, a.font_family, a.font_style, a.lut_size, a.dominant_hex,
-                    a.thumb_key, a.sprite_frames, a.waveform_peaks, a.rating, a.is_favorite,
-                    a.notes, a.is_missing, a.index_status, a.error_msg, a.created_at, a.updated_at
+            "SELECT {ASSET_SELECT_COLS_ALIASED}
              {from_clause}{where_clause}{order_clause}
              LIMIT ?{p_limit} OFFSET ?{p_offset}"
         );
@@ -405,6 +427,8 @@ mod tests {
                 kind,
                 size_bytes: 1024 * ((i as i64 % 50) + 1),
                 mtime_ms: 1_700_000_000_000 + i as i64,
+                pack_name: None,
+                auto_tags: vec![],
             });
         }
 
@@ -457,6 +481,8 @@ mod tests {
                 kind: AssetKind::Image,
                 size_bytes: 500,
                 mtime_ms: 100,
+                pack_name: None,
+                auto_tags: vec![],
             },
             ScannedFile {
                 path: r"D:\A\red.png".to_string(),
@@ -466,6 +492,8 @@ mod tests {
                 kind: AssetKind::Image,
                 size_bytes: 500,
                 mtime_ms: 200,
+                pack_name: None,
+                auto_tags: vec![],
             },
         ];
         db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -550,15 +578,19 @@ mod tests {
                 kind: AssetKind::Video,
                 size_bytes: 10_000,
                 mtime_ms: 100,
+                pack_name: Some("Cinema Pack".to_string()),
+                auto_tags: vec![],
             },
             ScannedFile {
                 path: r"D:\F\vertical.mp4".to_string(),
-                rel_path: "vertical.mp4".to_string(),
+                rel_path: "02. Video/B-Roll/vertical.mp4".to_string(),
                 filename: "vertical.mp4".to_string(),
                 ext: "mp4".to_string(),
                 kind: AssetKind::Video,
                 size_bytes: 5_000,
                 mtime_ms: 200,
+                pack_name: None,
+                auto_tags: vec![],
             },
         ];
         db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -673,5 +705,23 @@ mod tests {
             .unwrap();
         assert_eq!(smart_page.total, 1);
         assert_eq!(smart_page.items[0].id, 1);
+
+        let prefix_page = db
+            .search_assets(&SearchQuery {
+                rel_path_prefix: Some("02. Video/B-Roll".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(prefix_page.total, 1);
+        assert_eq!(prefix_page.items[0].id, 2);
+
+        let pack_page = db
+            .search_assets(&SearchQuery {
+                pack_name: Some("cinema pack".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(pack_page.total, 1);
+        assert_eq!(pack_page.items[0].id, 1);
     }
 }

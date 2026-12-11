@@ -4,6 +4,7 @@ import {
   formatDimensions,
   hasTransparencyBg,
 } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
 import { resolveThumbSrc } from "../../lib/ipc";
 import type { Asset } from "../../lib/types";
 
@@ -24,6 +25,7 @@ export function MediaCard({
   onToggleFavorite,
   onPointerDragStart,
 }: CardCommonProps) {
+  const { lang, t } = useI18n();
   const thumbSrc = resolveThumbSrc(asset);
   const dims = formatDimensions(asset.width, asset.height);
   const transparentBg = hasTransparencyBg(asset.ext, asset.kind);
@@ -78,19 +80,26 @@ export function MediaCard({
         ) : asset.index_status === "error" ? (
           <div className="flex flex-col items-center gap-1.5 px-3 text-center text-[var(--status-err)]">
             <AlertCircle size={20} strokeWidth={1.5} aria-hidden="true" />
-            <span className="text-xs">Gagal memuat pratinjau</span>
+            <span
+              className="line-clamp-2 text-[11px]"
+              title={asset.error_msg ?? undefined}
+            >
+              {asset.error_msg ?? t.previewFailed}
+            </span>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1.5 text-[var(--text-muted)]">
             <ImageIcon size={20} strokeWidth={1.5} aria-hidden="true" />
             <span className="font-mono-tabular text-[11px]">
-              {asset.index_status === "pending" ? "Memproses..." : formatTag}
+              {asset.index_status === "pending"
+                ? t.processingEllipsis
+                : formatTag}
             </span>
           </div>
         )}
 
         <span
-          className="font-mono-tabular pointer-events-none absolute top-2 left-2 rounded-[4px] px-2 py-0.5 text-xs font-medium"
+          className="font-mono-tabular pointer-events-none absolute top-2 left-2 rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
           style={{
             backgroundColor: "var(--media-scrim)",
             color: "var(--media-scrim-ink)",
@@ -107,18 +116,18 @@ export function MediaCard({
                 backgroundColor: "var(--media-scrim)",
                 color: "var(--media-scrim-warn)",
               }}
-              title="Berkas tidak ditemukan di disk"
+              title={t.missingFileTitle}
             >
               <CloudOff size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span>Luring</span>
+              <span>{t.offlineBadge}</span>
             </span>
           )}
           <button
             type="button"
             aria-label={
               asset.is_favorite
-                ? `Hapus ${asset.filename} dari favorit`
-                : `Tandai ${asset.filename} sebagai favorit`
+                ? t.removeFavoriteAria(asset.filename)
+                : t.addFavoriteAria(asset.filename)
             }
             aria-pressed={asset.is_favorite}
             onPointerDown={(e) => e.stopPropagation()}
@@ -155,7 +164,7 @@ export function MediaCard({
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-full border border-[var(--border-hairline)]"
               style={{ backgroundColor: asset.dominant_hex }}
-              title={`Warna dominan ${asset.dominant_hex}`}
+              title={t.dominantColorTitle(asset.dominant_hex)}
               aria-hidden="true"
             />
           )}
@@ -168,7 +177,7 @@ export function MediaCard({
         </div>
         <div className="font-mono-tabular flex items-center justify-between text-xs text-[var(--text-muted)]">
           <span>{dims ?? asset.kind.toUpperCase()}</span>
-          <span>{formatBytes(asset.size_bytes)}</span>
+          <span>{formatBytes(asset.size_bytes, lang)}</span>
         </div>
       </div>
     </div>

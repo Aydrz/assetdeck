@@ -1,12 +1,13 @@
 use crate::state::AppState;
 use assetdeck_core::cache::CacheStore;
+use assetdeck_core::models::LutSpace;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tauri::http::{header, Method, Request, Response, StatusCode};
 
-const MAX_RANGE_CHUNK_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB max partial chunk
-const MAX_FULL_BODY_BYTES: u64 = 32 * 1024 * 1024; // 32 MiB cap for non-Range GET to prevent OOM
+const MAX_RANGE_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_FULL_BODY_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Async `admedia://` (`http://admedia.localhost/`) protocol with `GET`/`HEAD`/`OPTIONS`,
 /// HTTP `206 Partial Content` (2 MiB chunk), CORS for WebView2 `FontFace`, and strict allowlist.
@@ -39,19 +40,55 @@ pub async fn handle_admedia_request(state: AppState, request: Request<Vec<u8>>) 
         .unwrap_or_else(|_| error_response(StatusCode::INTERNAL_SERVER_ERROR, "worker panicked"))
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum MediaRoute {
     Thumb(String),
     Sprite(String),
     File(i64),
-    LutSample,
+    LutSample {
+        space: LutSpace,
+        preset: Option<String>,
+    },
+}
+
+fn extract_query_param(query: Option<&str>, key: &str) -> Option<String> {
+    let q = query?;
+    for pair in q.split('&') {
+        let (k, v) = pair.split_once('=')?;
+        if k.eq_ignore_ascii_case(key) && !v.trim().is_empty() {
+            return Some(v.trim().to_string());
+        }
+    }
+    None
 }
 
 fn parse_route(uri: &tauri::http::Uri) -> Option<MediaRoute> {
     let host = uri.host().unwrap_or("");
-    let path_trimmed = uri.path().trim_start_matches('/');
+    let path_trimmed = uri.path().trim_matches('/');
+    let preset = extract_query_param(uri.query(), "preset");
 
-    if host == "lut-sample" || (path_trimmed == "lut-sample" || path_trimmed == "lut-sample/") {
-        return Some(MediaRoute::LutSample);
+    if host == "lut-sample" {
+        let space = match path_trimmed.to_ascii_lowercase().as_str() {
+            "" | "rec709" => LutSpace::Rec709,
+            "log" => LutSpace::Log,
+            _ => return None,
+        };
+        return Some(MediaRoute::LutSample { space, preset });
+    }
+
+    if path_trimmed == "lut-sample" {
+        return Some(MediaRoute::LutSample {
+            space: LutSpace::Rec709,
+            preset,
+        });
+    }
+    if let Some(sub) = path_trimmed.strip_prefix("lut-sample/") {
+        let space = match sub.to_ascii_lowercase().as_str() {
+            "rec709" => LutSpace::Rec709,
+            "log" => LutSpace::Log,
+            _ => return None,
+        };
+        return Some(MediaRoute::LutSample { space, preset });
     }
 
     let (kind, param) = if matches!(host, "thumb" | "sprite" | "file") {
@@ -86,13 +123,14 @@ fn serve_route_blocking(
     method: Method,
     range_header: Option<String>,
 ) -> Response<Vec<u8>> {
-    if matches!(route, MediaRoute::LutSample) {
-        let jpeg = state
-            .lut_sample
-            .read()
-            .expect("lut_sample lock poisoned")
-            .preview_jpeg
-            .clone();
+    if let MediaRoute::LutSample { space, preset } = route {
+        let jpeg = {
+            let bank = state
+                .lut_samples
+                .read()
+                .expect("lut_samples lock poisoned");
+            bank.resolve(space, preset.as_deref()).preview_jpeg.clone()
+        };
         let len = jpeg.len();
         let body = if method == Method::HEAD {
             Vec::new()
@@ -124,7 +162,7 @@ fn serve_route_blocking(
             Ok(None) => return error_response(StatusCode::NOT_FOUND, "asset not found or offline"),
             Err(_) => return error_response(StatusCode::INTERNAL_SERVER_ERROR, "db lookup failed"),
         },
-        MediaRoute::LutSample => unreachable!(),
+        MediaRoute::LutSample { .. } => unreachable!(),
     };
 
     let Ok(mut file) = File::open(&file_path) else {
@@ -252,7 +290,9 @@ fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
         if req_end < start {
             return None;
         }
-        req_end.min(total_len - 1).min(start + MAX_RANGE_CHUNK_BYTES - 1)
+        req_end
+            .min(total_len - 1)
+            .min(start + MAX_RANGE_CHUNK_BYTES - 1)
     };
 
     Some((start, end))
@@ -292,6 +332,7 @@ fn mime_for_path(path: &Path) -> &'static str {
         Some("jpg") | Some("jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("bmp") => "image/bmp",
+        Some("ico") => "image/x-icon",
         Some("tif") | Some("tiff") => "image/tiff",
         Some("svg") => "image/svg+xml",
         Some("mp3") => "audio/mpeg",
@@ -321,22 +362,43 @@ mod tests {
     }
 
     #[test]
-    fn parse_route_allows_valid_thumb_sprite_file_lut_sample_and_blocks_traversal() {
+    fn parse_route_allows_valid_routes_and_blocks_traversal() {
         let key = sample_hex_key();
         let u1: Uri = format!("http://admedia.localhost/thumb/{key}").parse().unwrap();
-        assert!(matches!(parse_route(&u1), Some(MediaRoute::Thumb(k)) if k == key));
+        assert_eq!(parse_route(&u1), Some(MediaRoute::Thumb(key.clone())));
 
         let u2: Uri = format!("admedia://sprite/{key}").parse().unwrap();
-        assert!(matches!(parse_route(&u2), Some(MediaRoute::Sprite(k)) if k == key));
+        assert_eq!(parse_route(&u2), Some(MediaRoute::Sprite(key)));
 
         let u3: Uri = "http://admedia.localhost/file/42".parse().unwrap();
-        assert!(matches!(parse_route(&u3), Some(MediaRoute::File(42))));
+        assert_eq!(parse_route(&u3), Some(MediaRoute::File(42)));
 
         let u4: Uri = "http://admedia.localhost/lut-sample?v=12345".parse().unwrap();
-        assert!(matches!(parse_route(&u4), Some(MediaRoute::LutSample)));
+        assert_eq!(
+            parse_route(&u4),
+            Some(MediaRoute::LutSample {
+                space: LutSpace::Rec709,
+                preset: None
+            })
+        );
 
-        let u5: Uri = "admedia://lut-sample".parse().unwrap();
-        assert!(matches!(parse_route(&u5), Some(MediaRoute::LutSample)));
+        let u5: Uri = "http://admedia.localhost/lut-sample/log?preset=dusk&v=9".parse().unwrap();
+        assert_eq!(
+            parse_route(&u5),
+            Some(MediaRoute::LutSample {
+                space: LutSpace::Log,
+                preset: Some("dusk".to_string())
+            })
+        );
+
+        let u6: Uri = "admedia://lut-sample/rec709?preset=daylight".parse().unwrap();
+        assert_eq!(
+            parse_route(&u6),
+            Some(MediaRoute::LutSample {
+                space: LutSpace::Rec709,
+                preset: Some("daylight".to_string())
+            })
+        );
 
         for bad in [
             "http://admedia.localhost/thumb/../secret",
@@ -345,6 +407,7 @@ mod tests {
             "http://admedia.localhost/file/0",
             "http://admedia.localhost/file/-7",
             "http://admedia.localhost/file/notanumber",
+            "http://admedia.localhost/lut-sample/invalid",
             "http://admedia.localhost/unknown/1",
         ] {
             let uri: Uri = bad.parse().unwrap();

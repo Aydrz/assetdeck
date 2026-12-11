@@ -1,10 +1,11 @@
 use assetdeck_core::cache::CacheStore;
 use assetdeck_core::db::Database;
-use assetdeck_core::lut::{load_or_build_sample_cache, CubeLut, LutSampleCache};
+use assetdeck_core::lut::{CubeLut, LutSampleBank};
 use assetdeck_core::queue::{IndexProgressEvent, MediaWorkerQueue, QueueListener};
 use assetdeck_core::settings::{load_settings, AppSettings, FfmpegStatus};
 use assetdeck_core::video::detect_ffmpeg;
 use assetdeck_core::watcher::{LibraryWatcher, WatcherDeltaEvent, WatcherListener};
+use assetdeck_core::xmp::XmpPreset;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -14,13 +15,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-const PROGRESS_MIN_INTERVAL_MS: u64 = 250; // max 4 events/sec
+const PROGRESS_MIN_INTERVAL_MS: u64 = 250;
 const UPDATED_BATCH_INTERVAL_MS: u64 = 250;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct AssetUpdatedPayload {
-    asset_ids: Vec<i64>,
+pub struct AssetUpdatedPayload {
+    pub asset_ids: Vec<i64>,
 }
 
 struct TauriQueueListener {
@@ -83,7 +84,9 @@ impl QueueListener for TauriQueueListener {
             let now = Instant::now();
             if is_idle
                 || last
-                    .map(|prev| now.duration_since(prev) >= Duration::from_millis(PROGRESS_MIN_INTERVAL_MS))
+                    .map(|prev| {
+                        now.duration_since(prev) >= Duration::from_millis(PROGRESS_MIN_INTERVAL_MS)
+                    })
                     .unwrap_or(true)
             {
                 *last = Some(now);
@@ -117,8 +120,9 @@ pub struct AppState {
     pub exe_dir: Option<PathBuf>,
     pub settings: Arc<RwLock<AppSettings>>,
     pub ffmpeg_status: Arc<RwLock<FfmpegStatus>>,
-    pub lut_sample: Arc<RwLock<LutSampleCache>>,
+    pub lut_samples: Arc<RwLock<LutSampleBank>>,
     pub lut_cache: Arc<Mutex<HashMap<i64, (i64, Arc<CubeLut>)>>>,
+    pub xmp_cache: Arc<Mutex<HashMap<i64, (i64, Arc<XmpPreset>)>>>,
     pub queue: Arc<MediaWorkerQueue>,
     pub watcher: Arc<LibraryWatcher>,
     pub internal_drag_active: Arc<AtomicBool>,
@@ -142,20 +146,19 @@ impl AppState {
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
 
         let ff_status = detect_ffmpeg(loaded_settings.ffmpeg_path.as_deref(), exe_dir.as_deref());
-        let sample_cache =
-            load_or_build_sample_cache(cache.root(), loaded_settings.lut_sample_path.as_deref())
-                .map_err(|e| format!("failed to initialize LUT sample cache: {e}"))?;
+        let sample_bank = LutSampleBank::build(&loaded_settings)
+            .map_err(|e| format!("failed to initialize LUT sample bank: {e}"))?;
 
         let settings = Arc::new(RwLock::new(loaded_settings));
         let ffmpeg_status = Arc::new(RwLock::new(ff_status));
-        let lut_sample = Arc::new(RwLock::new(sample_cache));
+        let lut_samples = Arc::new(RwLock::new(sample_bank));
 
         let listener = TauriQueueListener::new(app.clone());
         let queue = Arc::new(MediaWorkerQueue::start(
             db.clone(),
             cache.clone(),
             Arc::clone(&ffmpeg_status),
-            Arc::clone(&lut_sample),
+            Arc::clone(&lut_samples),
             listener,
             None,
         ));
@@ -169,7 +172,6 @@ impl AppState {
             .map_err(|e| format!("failed to start live watcher: {e}"))?,
         );
 
-        // Resume pending extractions from an earlier session.
         if let Ok(pending) = db.list_pending_asset_ids(None) {
             if !pending.is_empty() {
                 queue.enqueue_background(&pending, None);
@@ -184,8 +186,9 @@ impl AppState {
             exe_dir,
             settings,
             ffmpeg_status,
-            lut_sample,
+            lut_samples,
             lut_cache: Arc::new(Mutex::new(HashMap::new())),
+            xmp_cache: Arc::new(Mutex::new(HashMap::new())),
             queue,
             watcher,
             internal_drag_active: Arc::new(AtomicBool::new(false)),

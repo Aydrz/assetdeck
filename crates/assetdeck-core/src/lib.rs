@@ -2,9 +2,11 @@ pub mod audio;
 pub mod cache;
 pub mod color;
 pub mod db;
+pub mod duplicates;
 pub mod font;
 pub mod lut;
 pub mod models;
+pub mod organizer;
 pub mod path_util;
 pub mod queue;
 pub mod raw_psd;
@@ -14,6 +16,7 @@ pub mod settings;
 pub mod thumb;
 pub mod video;
 pub mod watcher;
+pub mod xmp;
 
 use thiserror::Error;
 

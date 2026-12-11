@@ -10,19 +10,22 @@ import {
   X,
 } from "lucide-react";
 import type { RefObject } from "react";
-import type { KindTabId, ThemeMode } from "../lib/types";
+import { useI18n } from "../lib/i18n";
+import type { AppLanguage, KindTabId, ThemeMode } from "../lib/types";
 
-const KIND_TABS: Array<{ id: KindTabId; label: string }> = [
-  { id: "all", label: "Semua" },
-  { id: "audio", label: "Audio" },
-  { id: "video", label: "Video" },
-  { id: "lut", label: "LUT" },
-  { id: "font", label: "Font" },
-  { id: "visual", label: "Gambar" },
+const TAB_IDS: KindTabId[] = [
+  "all",
+  "audio",
+  "video",
+  "lut",
+  "preset",
+  "font",
+  "visual",
 ];
 
 export interface TopBarProps {
   theme: ThemeMode;
+  language: AppLanguage;
   inDesktop: boolean;
   searchText: string;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -40,6 +43,7 @@ export interface TopBarProps {
   onFontSampleSizeChange: (size: number) => void;
   onCardSizeChange: (size: number) => void;
   onToggleHoverAudio: () => void;
+  onToggleLanguage: () => void;
   onToggleTheme: () => void;
   onToggleFilterBar: () => void;
   onToggleInspector: () => void;
@@ -48,6 +52,7 @@ export interface TopBarProps {
 
 export function TopBar({
   theme,
+  language,
   inDesktop,
   searchText,
   searchInputRef,
@@ -65,14 +70,17 @@ export function TopBar({
   onFontSampleSizeChange,
   onCardSizeChange,
   onToggleHoverAudio,
+  onToggleLanguage,
   onToggleTheme,
   onToggleFilterBar,
   onToggleInspector,
   onOpenSettings,
 }: TopBarProps) {
+  const { t } = useI18n();
+
   return (
     <header className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-rail)]">
-      <div className="flex h-14 items-center gap-3 px-4">
+      <div className="flex h-14 items-center gap-2.5 px-4">
         <div className="flex shrink-0 items-center gap-2">
           <img
             src={theme === "dark" ? "/logo-dark.svg" : "/logo-light.svg"}
@@ -87,16 +95,16 @@ export function TopBar({
           {!inDesktop && (
             <span
               data-testid="browser-preview-badge"
-              className="rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
+              className="hidden rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] 2xl:inline-block"
             >
-              Mode Pratinjau Browser
+              {t.browserPreviewBadge}
             </span>
           )}
         </div>
 
-        <div className="relative flex min-w-[200px] max-w-[340px] flex-1 items-center">
+        <div className="relative flex min-w-[160px] max-w-[300px] flex-1 items-center">
           <label htmlFor="assetdeck-search-input" className="sr-only">
-            Cari aset
+            {t.searchLabel}
           </label>
           <Search
             size={15}
@@ -110,13 +118,13 @@ export function TopBar({
             type="search"
             value={searchText}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Cari aset, tag, font"
+            placeholder={t.searchPlaceholder}
             className="h-8 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-14 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors focus:border-[var(--accent-ink)]"
           />
           {searchText ? (
             <button
               type="button"
-              aria-label="Hapus kata pencarian"
+              aria-label={t.clearSearch}
               onClick={() => onSearchChange("")}
               className="absolute right-2 flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
@@ -130,47 +138,47 @@ export function TopBar({
         </div>
 
         <nav
-          aria-label="Filter tipe aset"
+          aria-label={t.filterTypeNav}
           role="tablist"
           className="flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5"
         >
-          {KIND_TABS.map((tab) => {
-            const active = activeTab === tab.id;
+          {TAB_IDS.map((tabId) => {
+            const active = activeTab === tabId;
             return (
               <button
-                key={tab.id}
+                key={tabId}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => onTabChange(tab.id)}
+                onClick={() => onTabChange(tabId)}
                 className={[
-                  "h-7 rounded-[4px] px-2.5 text-xs font-medium transition-colors",
+                  "h-7 rounded-[4px] px-2 text-xs font-medium transition-colors",
                   active
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                 ].join(" ")}
               >
-                {tab.label}
+                {t.tabs[tabId]}
               </button>
             );
           })}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onToggleFilterBar}
             aria-expanded={filterBarOpen}
-            aria-label="Tampilkan atau sembunyikan filter lanjutan"
+            aria-label={t.filterToggleAria}
             className={[
-              "inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-xs font-medium transition-colors",
+              "inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors",
               filterBarOpen || activeFilterCount > 0
                 ? "border-[var(--accent-ink)] bg-[var(--accent-subtle)] text-[var(--accent-ink)]"
                 : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]",
             ].join(" ")}
           >
             <SlidersHorizontal size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>Filter</span>
+            <span>{t.filterBtn}</span>
             {activeFilterCount > 0 && (
               <span className="font-mono-tabular rounded-full bg-[var(--accent-solid)] px-1.5 py-0 text-xs font-medium text-[var(--accent-on-solid)]">
                 {activeFilterCount}
@@ -178,12 +186,12 @@ export function TopBar({
             )}
           </button>
 
-          <div className="hidden items-center gap-2 xl:flex">
+          <div className="hidden items-center gap-2 2xl:flex">
             <label
               htmlFor="grid-size-slider"
               className="text-xs text-[var(--text-muted)]"
             >
-              Grid
+              {t.gridLabel}
             </label>
             <input
               id="grid-size-slider"
@@ -193,7 +201,7 @@ export function TopBar({
               step={10}
               value={cardSize}
               onChange={(e) => onCardSizeChange(Number(e.target.value))}
-              aria-label="Ukuran kartu grid"
+              aria-label={t.gridSliderAria}
               className="ad-range w-20"
             />
           </div>
@@ -203,9 +211,9 @@ export function TopBar({
             role="switch"
             aria-checked={hoverAudio}
             onClick={onToggleHoverAudio}
-            aria-label="Aktifkan putar audio saat kursor diarahkan"
+            aria-label={t.hoverPlayAria}
             className={[
-              "inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] border px-3 text-xs font-medium transition-colors",
+              "inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium transition-colors",
               hoverAudio
                 ? "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 : "border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
@@ -213,23 +221,31 @@ export function TopBar({
           >
             {hoverAudio ? (
               <Volume2
-                size={16}
+                size={15}
                 strokeWidth={1.5}
                 className="text-[var(--accent-ink)]"
                 aria-hidden="true"
               />
             ) : (
-              <VolumeX size={16} strokeWidth={1.5} aria-hidden="true" />
+              <VolumeX size={15} strokeWidth={1.5} aria-hidden="true" />
             )}
-            <span className="hidden lg:inline">Putar Hover</span>
+            <span className="hidden xl:inline">{t.hoverPlay}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            aria-label={t.switchLanguageAria}
+            data-testid="language-toggle"
+            className="font-mono-tabular flex h-8 min-w-[34px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          >
+            {language.toUpperCase()}
           </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={
-              theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
-            }
+            aria-label={theme === "dark" ? t.switchLight : t.switchDark}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
             {theme === "dark" ? (
@@ -243,11 +259,7 @@ export function TopBar({
             type="button"
             onClick={onToggleInspector}
             aria-pressed={inspectorOpen}
-            aria-label={
-              inspectorOpen
-                ? "Sembunyikan panel inspektor"
-                : "Tampilkan panel inspektor"
-            }
+            aria-label={inspectorOpen ? t.hideInspector : t.showInspector}
             className={[
               "flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border transition-colors",
               inspectorOpen
@@ -261,7 +273,7 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Buka pengaturan aplikasi"
+            aria-label={t.openSettingsAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
             <Settings size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -279,23 +291,23 @@ export function TopBar({
               htmlFor="font-sample-input"
               className="shrink-0 text-xs font-medium text-[var(--text-secondary)]"
             >
-              Teks Sampel
+              {t.fontSampleLabel}
             </label>
             <input
               id="font-sample-input"
               type="text"
               value={fontSampleText}
               onChange={(e) => onFontSampleTextChange(e.target.value)}
-              placeholder="Ketik teks uji untuk semua font"
+              placeholder={t.fontSamplePlaceholder}
               className="h-8 max-w-md flex-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-ink)]"
             />
-            {fontSampleText !== "Judul Kampanye 2026" && (
+            {fontSampleText !== t.fontSampleDefault && (
               <button
                 type="button"
-                onClick={() => onFontSampleTextChange("Judul Kampanye 2026")}
+                onClick={() => onFontSampleTextChange(t.fontSampleDefault)}
                 className="h-8 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                Bawaan
+                {t.resetDefault}
               </button>
             )}
           </div>
@@ -305,7 +317,7 @@ export function TopBar({
               htmlFor="font-size-slider"
               className="text-xs text-[var(--text-secondary)]"
             >
-              Ukuran
+              {t.sizeLabel}
             </label>
             <input
               id="font-size-slider"

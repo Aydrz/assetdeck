@@ -19,6 +19,7 @@ fn asset_kind_extension_mapping_covers_all_v1_formats_and_rejects_unknown() {
         ("jpeg", AssetKind::Image),
         ("webp", AssetKind::Image),
         ("tiff", AssetKind::Image),
+        ("ico", AssetKind::Image),
         ("svg", AssetKind::Vector),
         ("arw", AssetKind::Raw),
         ("cr3", AssetKind::Raw),
@@ -30,6 +31,7 @@ fn asset_kind_extension_mapping_covers_all_v1_formats_and_rejects_unknown() {
         ("mp4", AssetKind::Video),
         ("mkv", AssetKind::Video),
         ("cube", AssetKind::Lut),
+        ("xmp", AssetKind::Preset),
         ("ttf", AssetKind::Font),
         ("otf", AssetKind::Font),
         ("woff2", AssetKind::Font),
@@ -89,6 +91,8 @@ fn batch_upsert_preserves_user_curation_when_source_file_changes() {
         kind: AssetKind::Image,
         size_bytes: 1000,
         mtime_ms: 100,
+        pack_name: None,
+        auto_tags: vec![],
     };
     db.batch_upsert_scanned_files(folder.id, &[f1]).unwrap();
     db.update_asset_meta(
@@ -109,6 +113,8 @@ fn batch_upsert_preserves_user_curation_when_source_file_changes() {
         kind: AssetKind::Image,
         size_bytes: 2048,
         mtime_ms: 200,
+        pack_name: None,
+        auto_tags: vec![],
     };
     let (ins, upd, unc, _) = db
         .batch_upsert_scanned_files(folder.id, &[f1_modified])
@@ -137,6 +143,8 @@ fn tag_rename_detach_and_delete_stay_synced_with_fts5() {
         kind: AssetKind::Audio,
         size_bytes: 512,
         mtime_ms: 10,
+        pack_name: None,
+        auto_tags: vec![],
     };
     db.batch_upsert_scanned_files(folder.id, &[f]).unwrap();
 
@@ -225,6 +233,8 @@ fn available_asset_paths_lookup_skips_missing_assets() {
             kind: AssetKind::Image,
             size_bytes: 10,
             mtime_ms: 1,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\A\two.png".to_string(),
@@ -234,6 +244,8 @@ fn available_asset_paths_lookup_skips_missing_assets() {
             kind: AssetKind::Image,
             size_bytes: 20,
             mtime_ms: 2,
+            pack_name: None,
+            auto_tags: vec![],
         },
     ];
     db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -258,6 +270,8 @@ fn search_facets_untagged_ext_sorting_and_pagination() {
             kind: AssetKind::Image,
             size_bytes: 100,
             mtime_ms: 10,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\A\beta.wav".to_string(),
@@ -267,6 +281,8 @@ fn search_facets_untagged_ext_sorting_and_pagination() {
             kind: AssetKind::Audio,
             size_bytes: 500,
             mtime_ms: 20,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\A\gamma.png".to_string(),
@@ -276,6 +292,8 @@ fn search_facets_untagged_ext_sorting_and_pagination() {
             kind: AssetKind::Image,
             size_bytes: 300,
             mtime_ms: 30,
+            pack_name: None,
+            auto_tags: vec![],
         },
     ];
     db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -427,6 +445,8 @@ fn active_thumb_keys_returns_only_non_null_keys() {
             kind: AssetKind::Image,
             size_bytes: 10,
             mtime_ms: 1,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\A\b.png".to_string(),
@@ -436,6 +456,8 @@ fn active_thumb_keys_returns_only_non_null_keys() {
             kind: AssetKind::Image,
             size_bytes: 10,
             mtime_ms: 2,
+            pack_name: None,
+            auto_tags: vec![],
         },
     ];
     db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -498,6 +520,8 @@ fn reset_unextracted_videos_pending_requeues_only_videos_without_thumb() {
             kind: AssetKind::Video,
             size_bytes: 1000,
             mtime_ms: 10,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\V\has_thumb.mp4".to_string(),
@@ -507,6 +531,8 @@ fn reset_unextracted_videos_pending_requeues_only_videos_without_thumb() {
             kind: AssetKind::Video,
             size_bytes: 2000,
             mtime_ms: 20,
+            pack_name: None,
+            auto_tags: vec![],
         },
         ScannedFile {
             path: r"D:\V\photo.png".to_string(),
@@ -516,6 +542,8 @@ fn reset_unextracted_videos_pending_requeues_only_videos_without_thumb() {
             kind: AssetKind::Image,
             size_bytes: 500,
             mtime_ms: 30,
+            pack_name: None,
+            auto_tags: vec![],
         },
     ];
     db.batch_upsert_scanned_files(folder.id, &files).unwrap();
@@ -556,4 +584,43 @@ fn reset_unextracted_videos_pending_requeues_only_videos_without_thumb() {
 
     let d2 = db.get_asset_detail(2).unwrap();
     assert_eq!(d2.asset.index_status, IndexStatus::Ready);
+}
+
+#[test]
+fn set_lut_space_swaps_log_and_rec709_tags_and_updates_fts() {
+    use assetdeck_core::models::LutSpace;
+
+    let dir = TempDir::new().unwrap();
+    let db = Database::open(dir.path().join("lut_space.db")).unwrap();
+    let folder = db.add_watched_folder(dir.path().to_str().unwrap(), None).unwrap();
+
+    db.batch_upsert_scanned_files(
+        folder.id,
+        &[ScannedFile {
+            path: r"D:\LUT\Cine.cube".to_string(),
+            rel_path: "Cine.cube".to_string(),
+            filename: "Cine.cube".to_string(),
+            ext: "cube".to_string(),
+            kind: AssetKind::Lut,
+            size_bytes: 1024,
+            mtime_ms: 50,
+            pack_name: None,
+            auto_tags: vec!["lut-rec709".to_string()],
+        }],
+    )
+    .unwrap();
+
+    let updated = db
+        .set_asset_lut_space_and_thumb(1, LutSpace::Log, None, Some("#405881".to_string()), &[])
+        .unwrap();
+    assert_eq!(updated.asset.lut_space.as_deref(), Some("log"));
+    assert!(updated.tags.iter().any(|t| t.name == "lut-log"));
+    assert!(!updated.tags.iter().any(|t| t.name == "lut-rec709"));
+
+    let back = db
+        .set_asset_lut_space_and_thumb(1, LutSpace::Rec709, None, None, &[])
+        .unwrap();
+    assert_eq!(back.asset.lut_space.as_deref(), Some("rec709"));
+    assert!(back.tags.iter().any(|t| t.name == "lut-rec709"));
+    assert!(!back.tags.iter().any(|t| t.name == "lut-log"));
 }

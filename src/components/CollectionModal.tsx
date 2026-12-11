@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Filter, Layers, X } from "lucide-react";
+import { useI18n } from "../lib/i18n";
 import { useModalFocusTrap } from "../lib/modalFocus";
 import type { SearchQuery } from "../lib/types";
 
@@ -16,6 +17,7 @@ export function CollectionModal({
   onClose,
   onCreate,
 }: CollectionModalProps) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [isSmart, setIsSmart] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -49,7 +51,7 @@ export function CollectionModal({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Buat koleksi baru"
+      aria-label={t.createCollectionDialogAria}
       tabIndex={-1}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -59,12 +61,12 @@ export function CollectionModal({
       <div className="w-full max-w-md overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
         <div className="flex h-12 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-rail)] px-4">
           <h2 className="text-sm font-medium text-[var(--text-primary)]">
-            Buat Koleksi
+            {t.createCollectionTitle}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Tutup dialog koleksi"
+            aria-label={t.closeCollectionAria}
             className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
             <X size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -77,7 +79,7 @@ export function CollectionModal({
               htmlFor="collection-name-input"
               className="mb-2 block text-xs font-medium text-[var(--text-secondary)]"
             >
-              Nama Koleksi
+              {t.collectionNameLabel}
             </label>
             <input
               id="collection-name-input"
@@ -86,7 +88,7 @@ export function CollectionModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: SFX Transisi Klien"
+              placeholder={t.collectionNamePlaceholder}
               className="h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
@@ -110,10 +112,10 @@ export function CollectionModal({
                 aria-hidden="true"
               />
               <span className="text-xs font-medium text-[var(--text-primary)]">
-                Koleksi Manual
+                {t.manualCollectionTitle}
               </span>
               <span className="text-xs text-[var(--text-muted)]">
-                Kelompokkan aset pilihan secara manual
+                {t.manualCollectionDesc}
               </span>
             </button>
 
@@ -135,10 +137,10 @@ export function CollectionModal({
                 aria-hidden="true"
               />
               <span className="text-xs font-medium text-[var(--text-primary)]">
-                Koleksi Pintar
+                {t.smartCollectionTitle}
               </span>
               <span className="text-xs text-[var(--text-muted)]">
-                Simpan filter aktif sebagai daftar otomatis
+                {t.smartCollectionDesc}
               </span>
             </button>
           </div>
@@ -149,14 +151,14 @@ export function CollectionModal({
               onClick={onClose}
               className="h-9 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-4 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
-              Batal
+              {t.cancelBtn}
             </button>
             <button
               type="submit"
               disabled={!name.trim()}
               className="h-9 rounded-[var(--radius-control)] bg-[var(--accent-solid)] px-4 text-xs font-medium text-[var(--accent-on-solid)] hover:bg-[var(--accent-solid-hover)] disabled:opacity-40"
             >
-              Simpan
+              {t.saveBtn}
             </button>
           </div>
         </form>
