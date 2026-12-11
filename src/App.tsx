@@ -6,6 +6,7 @@ import { BatchTagModal } from "./components/BatchTagModal";
 import { CollectionModal } from "./components/CollectionModal";
 import { DuplicatesModal } from "./components/DuplicatesModal";
 import { FilterBar } from "./components/FilterBar";
+import { FolderPreviewView } from "./components/FolderPreviewView";
 import { InspectorPanel } from "./components/InspectorPanel";
 import { LutCompareModal } from "./components/LutCompareModal";
 import { OnboardingModal } from "./components/OnboardingModal";
@@ -27,6 +28,7 @@ import {
   getSettings,
   isTauriRuntime,
   listCollections,
+  listFolderChildren,
   listTags,
   listWatchedFolders,
   listenAssetUpdated,
@@ -42,6 +44,7 @@ import {
   recheckFfmpeg,
   reextractAsset,
   removeWatchedFolder,
+  revealFolderInExplorer,
   revealInExplorer,
   saveSettings,
   scaffoldStructuredLibrary,
@@ -60,9 +63,11 @@ import {
   type CategoryTree,
   type CollectionSummary,
   type FfmpegStatus,
+  type FolderListing,
   type IndexProgressEvent,
   type KindTabId,
   type LibraryScope,
+  type LibraryViewMode,
   type LutSpace,
   type PurgeResult,
   type SearchFacets,
@@ -133,6 +138,7 @@ function initialQuery(): SearchQuery {
     missing_filter: "available_only",
     folder_id: null,
     rel_path_prefix: null,
+    exact_dir_only: false,
     pack_name: null,
     sort_by: "mtime_desc",
     offset: 0,
@@ -177,6 +183,13 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [filterBarOpen, setFilterBarOpen] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>("grid");
+  const [folderPrefix, setFolderPrefix] = useState<string>("");
+  const [folderListing, setFolderListing] = useState<FolderListing | null>(
+    null
+  );
+  const [folderLoading, setFolderLoading] = useState<boolean>(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [cardSize, setCardSize] = useState<number>(230);
   const [gridColumns, setGridColumns] = useState<number>(4);
 
@@ -356,8 +369,49 @@ export function App() {
 
   const queryRef = useRef(query);
   queryRef.current = query;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const folderPrefixRef = useRef(folderPrefix);
+  folderPrefixRef.current = folderPrefix;
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
+
+  const loadFolderChildrenView = useCallback(
+    async (prefix: string, q: SearchQuery) => {
+      setFolderLoading(true);
+      setFolderError(null);
+      try {
+        const res = await listFolderChildren({
+          folder_id: q.folder_id ?? null,
+          parent_prefix: prefix,
+          kinds: q.kinds ?? [],
+          include_missing:
+            q.missing_filter === "missing_only" || q.missing_filter === "all",
+        });
+        setFolderListing(res);
+      } catch (err) {
+        setFolderError(
+          err instanceof Error ? err.message : "Gagal memuat daftar folder"
+        );
+      } finally {
+        setFolderLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (viewMode === "folders") {
+      void loadFolderChildrenView(folderPrefix, query);
+    }
+  }, [
+    folderPrefix,
+    loadFolderChildrenView,
+    query.folder_id,
+    query.kinds,
+    query.missing_filter,
+    viewMode,
+  ]);
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMoreRef.current) return;
@@ -447,6 +501,9 @@ export function App() {
       if (cancelled) return;
       void loadLibraryMeta();
       void runSearch(queryRef.current);
+      if (viewModeRef.current === "folders") {
+        void loadFolderChildrenView(folderPrefixRef.current, queryRef.current);
+      }
       const strings = tRef.current.toasts;
       const parts: string[] = [];
       if (delta.added > 0) parts.push(strings.syncAdded(delta.added));
@@ -498,7 +555,13 @@ export function App() {
       unlistenWatcher?.();
       unlistenDrop?.();
     };
-  }, [loadLibraryMeta, refreshSingleDetail, runSearch, showToast]);
+  }, [
+    loadFolderChildrenView,
+    loadLibraryMeta,
+    refreshSingleDetail,
+    runSearch,
+    showToast,
+  ]);
 
   const activeTab: KindTabId = tabFromKinds(query.kinds);
   const activeScope: LibraryScope = query.favorites_only
@@ -523,11 +586,11 @@ export function App() {
     if (query.orientation) n++;
     if (query.min_rating && query.min_rating > 0) n++;
     if (query.missing_filter && query.missing_filter !== "available_only") n++;
-    if (query.rel_path_prefix) n++;
+    if (query.rel_path_prefix && viewMode !== "folders") n++;
     if (query.pack_name) n++;
     if (query.tag_ids && query.tag_ids.length > 0) n += query.tag_ids.length;
     return n;
-  }, [query]);
+  }, [query, viewMode]);
 
   const selectedAssets = useMemo(() => {
     const set = new Set(selectedIds);
@@ -558,16 +621,23 @@ export function App() {
 
   const handleResetFilters = useCallback(() => {
     setSearchInput("");
-    setQuery(initialQuery());
+    if (viewModeRef.current === "folders") {
+      setFolderPrefix("");
+      setQuery({ ...initialQuery(), exact_dir_only: true });
+    } else {
+      setQuery(initialQuery());
+    }
   }, []);
 
   const handleSelectScope = useCallback((scope: LibraryScope) => {
+    setViewMode("grid");
     setQuery((prev) => ({
       ...prev,
       kinds: [],
       folder_id: null,
       collection_id: null,
       rel_path_prefix: null,
+      exact_dir_only: false,
       pack_name: null,
       favorites_only: scope === "favorites",
       untagged_only: scope === "untagged",
@@ -578,10 +648,24 @@ export function App() {
 
   const handleSelectCategoryBranch = useCallback(
     (kinds: AssetKind[], relPathPrefix: string | null) => {
+      if (viewModeRef.current === "folders") {
+        const nextPrefix = relPathPrefix ?? "";
+        setFolderPrefix(nextPrefix);
+        setQuery((prev) => ({
+          ...prev,
+          kinds,
+          rel_path_prefix: nextPrefix || null,
+          exact_dir_only: true,
+          collection_id: null,
+          offset: 0,
+        }));
+        return;
+      }
       setQuery((prev) => ({
         ...prev,
         kinds,
         rel_path_prefix: relPathPrefix,
+        exact_dir_only: false,
         collection_id: null,
         offset: 0,
       }));
@@ -590,9 +674,11 @@ export function App() {
   );
 
   const handleSelectPack = useCallback((packName: string | null) => {
+    setViewMode("grid");
     setQuery((prev) => ({
       ...prev,
       pack_name: packName,
+      exact_dir_only: false,
       offset: 0,
     }));
   }, []);
@@ -602,16 +688,19 @@ export function App() {
       ...prev,
       folder_id: folderId,
       collection_id: null,
+      exact_dir_only: viewModeRef.current === "folders",
       offset: 0,
     }));
   }, []);
 
   const handleSelectCollection = useCallback((collectionId: number | null) => {
+    setViewMode("grid");
     setQuery((prev) => ({
       ...prev,
       collection_id: collectionId,
       folder_id: null,
       rel_path_prefix: null,
+      exact_dir_only: false,
       offset: 0,
     }));
   }, []);
@@ -627,13 +716,109 @@ export function App() {
   }, []);
 
   const handleTabChange = useCallback((tab: KindTabId) => {
+    if (viewModeRef.current === "folders") {
+      setQuery((prev) => ({
+        ...prev,
+        kinds: kindsForTab(tab),
+        exact_dir_only: true,
+        offset: 0,
+      }));
+      return;
+    }
     setQuery((prev) => ({
       ...prev,
       kinds: kindsForTab(tab),
       rel_path_prefix: null,
+      exact_dir_only: false,
       offset: 0,
     }));
   }, []);
+
+  const handleViewModeChange = useCallback((mode: LibraryViewMode) => {
+    if (mode === "folders") {
+      const nextPrefix =
+        queryRef.current.rel_path_prefix ?? folderPrefixRef.current ?? "";
+      setViewMode("folders");
+      setFolderPrefix(nextPrefix);
+      setQuery((prev) => ({
+        ...prev,
+        rel_path_prefix: nextPrefix || null,
+        exact_dir_only: true,
+        collection_id: null,
+        offset: 0,
+      }));
+      return;
+    }
+    setViewMode("grid");
+    setQuery((prev) => ({
+      ...prev,
+      exact_dir_only: false,
+      offset: 0,
+    }));
+  }, []);
+
+  const handleNavigateFolder = useCallback((nextPrefix: string) => {
+    const clean = nextPrefix.replace(/^\/+|\/+$/g, "");
+    setViewMode("folders");
+    setFolderPrefix(clean);
+    setSelectedIds([]);
+    setQuery((prev) => ({
+      ...prev,
+      rel_path_prefix: clean || null,
+      exact_dir_only: true,
+      collection_id: null,
+      offset: 0,
+    }));
+  }, []);
+
+  const handleOpenFolderInGrid = useCallback((relPrefix: string | null) => {
+    setViewMode("grid");
+    setQuery((prev) => ({
+      ...prev,
+      rel_path_prefix: relPrefix || null,
+      exact_dir_only: false,
+      collection_id: null,
+      offset: 0,
+    }));
+  }, []);
+
+  const handlePreviewAssetFolder = useCallback((relFolder: string) => {
+    const clean = relFolder.replace(/^\/+|\/+$/g, "");
+    setViewMode("folders");
+    setFolderPrefix(clean);
+    setQuery((prev) => ({
+      ...prev,
+      kinds: [],
+      folder_id: null,
+      collection_id: null,
+      pack_name: null,
+      rel_path_prefix: clean || null,
+      exact_dir_only: true,
+      favorites_only: false,
+      untagged_only: false,
+      missing_filter: "available_only",
+      offset: 0,
+    }));
+  }, []);
+
+  const handleRevealFolderExplorer = useCallback(
+    async (absPath: string) => {
+      if (!inDesktop) {
+        showToast(t.toasts.desktopOnlyExplorer);
+        return;
+      }
+      try {
+        await revealFolderInExplorer(absPath);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Gagal membuka folder di Explorer"
+        );
+      }
+    },
+    [inDesktop, showToast, t]
+  );
 
   const handleToggleTheme = useCallback(() => {
     const nextTheme: ThemeMode = theme === "dark" ? "light" : "dark";
@@ -659,13 +844,21 @@ export function App() {
     showToast(nextHover ? t.toasts.hoverOn : t.toasts.hoverOff);
   }, [settings, showToast, t.toasts.hoverOff, t.toasts.hoverOn]);
 
+  const refreshAllViews = useCallback(async () => {
+    await loadLibraryMeta();
+    await runSearch(queryRef.current);
+    if (viewModeRef.current === "folders") {
+      await loadFolderChildrenView(folderPrefixRef.current, queryRef.current);
+    }
+  }, [loadFolderChildrenView, loadLibraryMeta, runSearch]);
+
   const handleAddFolder = useCallback(async () => {
     if (!inDesktop) {
       const demoFolder = await addWatchedFolder(
         `D:\\Aset Kreatif\\Proyek_${folders.length + 1}`,
         `Proyek ${folders.length + 1}`
       );
-      await loadLibraryMeta();
+      await refreshAllViews();
       showToast(t.toasts.folderAddedPreview(demoFolder.label));
       return;
     }
@@ -675,8 +868,7 @@ export function App() {
       const picked = await pickFolderDialog();
       if (!picked) return;
       const added = await addWatchedFolder(picked);
-      await loadLibraryMeta();
-      await runSearch(queryRef.current);
+      await refreshAllViews();
       showToast(t.toasts.folderAdded(added.label));
     } catch (err) {
       setErrorMsg(
@@ -687,7 +879,7 @@ export function App() {
     } finally {
       setBusy(false);
     }
-  }, [folders.length, inDesktop, loadLibraryMeta, runSearch, showToast, t]);
+  }, [folders.length, inDesktop, refreshAllViews, showToast, t]);
 
   const handleScaffoldLibrary = useCallback(
     async (basePath: string, folderName: string) => {
@@ -696,8 +888,7 @@ export function App() {
       try {
         const res = await scaffoldStructuredLibrary(basePath, folderName);
         setOnboardingOpen(false);
-        await loadLibraryMeta();
-        await runSearch(queryRef.current);
+        await refreshAllViews();
         showToast(t.toasts.libraryScaffolded(res.folder.label));
       } catch (err) {
         setErrorMsg(
@@ -709,7 +900,7 @@ export function App() {
         setBusy(false);
       }
     },
-    [loadLibraryMeta, runSearch, showToast, t]
+    [refreshAllViews, showToast, t]
   );
 
   const handleConnectExistingFromOnboarding = useCallback(async () => {
@@ -739,8 +930,7 @@ export function App() {
       setErrorMsg(null);
       try {
         await triggerRescan(folderId ?? null);
-        await loadLibraryMeta();
-        await runSearch(queryRef.current);
+        await refreshAllViews();
         showToast(t.toasts.rescanDone);
       } catch (err) {
         setErrorMsg(
@@ -750,7 +940,7 @@ export function App() {
         setBusy(false);
       }
     },
-    [loadLibraryMeta, runSearch, showToast, t]
+    [refreshAllViews, showToast, t]
   );
 
   const handleRemoveFolder = useCallback(
@@ -762,8 +952,7 @@ export function App() {
         if (queryRef.current.folder_id === folderId) {
           setQuery((prev) => ({ ...prev, folder_id: null }));
         }
-        await loadLibraryMeta();
-        await runSearch(queryRef.current);
+        await refreshAllViews();
         showToast(t.toasts.folderRemoved);
       } catch (err) {
         setErrorMsg(
@@ -775,7 +964,7 @@ export function App() {
         setBusy(false);
       }
     },
-    [loadLibraryMeta, runSearch, showToast, t]
+    [refreshAllViews, showToast, t]
   );
 
   const handleSelectAsset = useCallback(
@@ -1118,11 +1307,10 @@ export function App() {
 
   const handleRefreshAfterTool = useCallback(
     async (message: string) => {
-      await loadLibraryMeta();
-      await runSearch(queryRef.current);
+      await refreshAllViews();
       showToast(message);
     },
-    [loadLibraryMeta, runSearch, showToast]
+    [refreshAllViews, showToast]
   );
 
   useEffect(() => {
@@ -1262,6 +1450,7 @@ export function App() {
           searchText={searchInput}
           searchInputRef={searchInputRef}
           activeTab={activeTab}
+          viewMode={viewMode}
           fontSampleText={fontSampleText}
           fontSampleSize={fontSampleSize}
           cardSize={cardSize}
@@ -1271,6 +1460,7 @@ export function App() {
           inspectorOpen={inspectorOpen}
           onSearchChange={setSearchInput}
           onTabChange={handleTabChange}
+          onViewModeChange={handleViewModeChange}
           onFontSampleTextChange={setFontSampleText}
           onFontSampleSizeChange={setFontSampleSize}
           onCardSizeChange={setCardSize}
@@ -1312,6 +1502,7 @@ export function App() {
             onOpenCreateCollection={() => setCollectionModalOpen(true)}
             onDeleteCollection={(id) => void handleDeleteCollection(id)}
             onToggleTagFilter={handleToggleTagFilter}
+            onOpenFolderBrowser={() => handleViewModeChange("folders")}
             onOpenOrganizer={() => setOrganizerOpen(true)}
             onOpenDuplicates={() => setDuplicatesOpen(true)}
           />
@@ -1321,46 +1512,72 @@ export function App() {
 
             <FilterBar
               open={filterBarOpen}
+              hideFolderChip={viewMode === "folders"}
               query={query}
               tags={tags}
-              totalResults={totalAssets}
+              totalResults={
+                viewMode === "folders"
+                  ? folderListing?.total_asset_count ?? totalAssets
+                  : totalAssets
+              }
               onPatchQuery={handlePatchQuery}
               onResetFilters={handleResetFilters}
             />
 
-            <AssetGrid
-              assets={assets}
-              total={totalAssets}
-              loading={loading}
-              loadingMore={loadingMore}
-              hasMore={hasMore}
-              errorMsg={errorMsg}
-              hasFolders={folders.length > 0}
-              selectedIds={selectedIds}
-              cardSize={cardSize}
-              fontSampleText={fontSampleText}
-              fontSampleSize={fontSampleSize}
-              ffmpegAvailable={ffmpegStatus.available}
-              lutSamplePreset={settings.lut_sample_preset}
-              lutSampleVersion={lutSampleVersion}
-              onColumnsChange={setGridColumns}
-              onSelectAsset={handleSelectAsset}
-              onClearSelection={() => setSelectedIds([])}
-              onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
-              onToggleFavorite={(asset) =>
-                void handleUpdateMeta([asset.id], {
-                  is_favorite: !asset.is_favorite,
-                })
-              }
-              onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
-              onPrioritizeThumbnails={handlePrioritize}
-              onLoadMore={() => void handleLoadMore()}
-              onAddFolder={() => void handleAddFolder()}
-              onOpenOnboarding={() => setOnboardingOpen(true)}
-              onResetFilters={handleResetFilters}
-              onRetry={() => void runSearch(query)}
-              onCopyFontFamily={(fam) => showToast(t.toasts.fontCopied(fam))}
-            />
+            {viewMode === "folders" && (
+              <FolderPreviewView
+                listing={folderListing}
+                loading={folderLoading}
+                errorMsg={folderError}
+                hasFolders={folders.length > 0}
+                hasDirectAssets={assets.length > 0}
+                cardSize={cardSize}
+                lutSamplePreset={settings.lut_sample_preset}
+                lutSampleVersion={lutSampleVersion}
+                onNavigateFolder={handleNavigateFolder}
+                onOpenInGrid={handleOpenFolderInGrid}
+                onRevealExplorer={(abs) => void handleRevealFolderExplorer(abs)}
+                onRetry={() => void loadFolderChildrenView(folderPrefix, query)}
+                onAddFolder={() => void handleAddFolder()}
+                onResetFilters={handleResetFilters}
+              />
+            )}
+
+            {(viewMode === "grid" || assets.length > 0) && (
+              <AssetGrid
+                assets={assets}
+                total={totalAssets}
+                loading={loading}
+                loadingMore={loadingMore}
+                hasMore={hasMore}
+                errorMsg={errorMsg}
+                hasFolders={folders.length > 0}
+                selectedIds={selectedIds}
+                cardSize={cardSize}
+                fontSampleText={fontSampleText}
+                fontSampleSize={fontSampleSize}
+                ffmpegAvailable={ffmpegStatus.available}
+                lutSamplePreset={settings.lut_sample_preset}
+                lutSampleVersion={lutSampleVersion}
+                onColumnsChange={setGridColumns}
+                onSelectAsset={handleSelectAsset}
+                onClearSelection={() => setSelectedIds([])}
+                onOpenQuickLook={(asset) => setQuickLookId(asset.id)}
+                onToggleFavorite={(asset) =>
+                  void handleUpdateMeta([asset.id], {
+                    is_favorite: !asset.is_favorite,
+                  })
+                }
+                onStartNativeDrag={(ids) => void handleStartNativeDrag(ids)}
+                onPrioritizeThumbnails={handlePrioritize}
+                onLoadMore={() => void handleLoadMore()}
+                onAddFolder={() => void handleAddFolder()}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
+                onResetFilters={handleResetFilters}
+                onRetry={() => void runSearch(query)}
+                onCopyFontFamily={(fam) => showToast(t.toasts.fontCopied(fam))}
+              />
+            )}
           </main>
 
           {inspectorOpen && (
@@ -1377,6 +1594,7 @@ export function App() {
               onOpenLutCompare={() => setLutCompareOpen(true)}
               onOpenDefaultApp={(id) => void handleOpenDefaultApp(id)}
               onRevealExplorer={(id) => void handleRevealExplorer(id)}
+              onPreviewAssetFolder={handlePreviewAssetFolder}
               onCopyFiles={(ids) => void handleCopyFiles(ids)}
               onCopyPath={(p) => void handleCopyPath(p)}
               onReextractAsset={(id) => void handleReextractAsset(id)}

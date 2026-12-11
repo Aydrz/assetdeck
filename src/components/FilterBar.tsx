@@ -53,6 +53,7 @@ function durationBoundsForPreset(preset: DurationPreset): {
 
 export interface FilterBarProps {
   open: boolean;
+  hideFolderChip?: boolean;
   query: SearchQuery;
   tags: TagSummary[];
   totalResults: number;
@@ -62,6 +63,7 @@ export interface FilterBarProps {
 
 export function FilterBar({
   open,
+  hideFolderChip = false,
   query,
   tags,
   totalResults,
@@ -75,7 +77,7 @@ export function FilterBar({
 
   const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
 
-  if (query.rel_path_prefix) {
+  if (query.rel_path_prefix && !hideFolderChip) {
     const shortName =
       query.rel_path_prefix.split(/[\\/]/).filter(Boolean).pop() ??
       query.rel_path_prefix;

@@ -1,13 +1,14 @@
 use crate::models::{
     Asset, AssetColor, AssetDetail, AssetKind, AssetMediaPatch, AssetMetaPatch, CategoryBranch,
-    CategoryTree, Collection, CollectionMutation, CollectionSummary, IndexStatus, LutSpace,
-    PackSummary, RemoveSummary, ScannedFile, SubfolderNode, Tag, TagMutation, TagSummary,
-    WatchedFolder, WatchedFolderSummary,
+    CategoryTree, Collection, CollectionMutation, CollectionSummary, FolderListing,
+    FolderPreviewNode, IndexStatus, LutSpace, PackSummary, RemoveSummary, ScannedFile,
+    SubfolderNode, Tag, TagMutation, TagSummary, WatchedFolder, WatchedFolderSummary,
 };
-use crate::path_util::normalize_path_str;
+use crate::path_util::{is_excluded_dir_name, normalize_path_str, normalize_windows_path};
 use crate::{CoreError, CoreResult};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
+use rusqlite::types::Value;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row, Transaction};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1010,6 +1011,336 @@ impl Database {
         Ok(CategoryTree { branches, packs })
     }
 
+    /// Lists immediate child folders under `parent_prefix` with stats and up to 4
+    /// representative assets per folder so the UI can preview each folder's contents.
+    pub fn list_folder_children(
+        &self,
+        folder_id: Option<i64>,
+        parent_prefix: Option<&str>,
+        kinds: &[AssetKind],
+        include_missing: bool,
+    ) -> CoreResult<FolderListing> {
+        let parent = parent_prefix
+            .unwrap_or("")
+            .replace('\\', "/")
+            .trim_matches('/')
+            .to_string();
+        let parent_segs: Vec<&str> = parent.split('/').filter(|s| !s.is_empty()).collect();
+
+        let watched = self.list_watched_folders()?;
+        let target_folders: Vec<&WatchedFolderSummary> = match folder_id {
+            Some(fid) => watched.iter().filter(|f| f.id == fid).collect(),
+            None => watched.iter().filter(|f| f.enabled).collect(),
+        };
+
+        let mut current_abs_path: Option<String> = None;
+        let mut current_folder_id: Option<i64> = folder_id;
+        if !parent.is_empty() {
+            let rel_win = parent.replace('/', r"\");
+            for wf in &target_folders {
+                let cand = Path::new(&wf.path).join(&rel_win);
+                if cand.is_dir() {
+                    current_abs_path = Some(normalize_windows_path(&cand));
+                    if current_folder_id.is_none() {
+                        current_folder_id = Some(wf.id);
+                    }
+                    break;
+                }
+            }
+        } else if target_folders.len() == 1 {
+            let wf = target_folders[0];
+            if Path::new(&wf.path).is_dir() {
+                current_abs_path = Some(normalize_windows_path(Path::new(&wf.path)));
+            }
+            current_folder_id = Some(wf.id);
+        }
+
+        struct ChildBucket {
+            name: String,
+            rel_path_prefix: String,
+            folder_id: Option<i64>,
+            abs_path: Option<String>,
+            asset_count: i64,
+            direct_asset_count: i64,
+            sub_dirs: HashSet<String>,
+            total_bytes: u64,
+            kind_counts: BTreeMap<String, i64>,
+            candidates: Vec<(u8, String, i64)>,
+        }
+
+        let mut buckets: HashMap<String, ChildBucket> = HashMap::new();
+
+        // Discover empty/populated immediate subdirectories directly on disk when not filtered by kind.
+        if kinds.is_empty() {
+            let rel_win = parent.replace('/', r"\");
+            for wf in &target_folders {
+                let base_dir = if parent.is_empty() {
+                    PathBuf::from(&wf.path)
+                } else {
+                    Path::new(&wf.path).join(&rel_win)
+                };
+                let Ok(rd) = std::fs::read_dir(&base_dir) else {
+                    continue;
+                };
+                for entry in rd.flatten() {
+                    let Ok(ft) = entry.file_type() else {
+                        continue;
+                    };
+                    if !ft.is_dir() {
+                        continue;
+                    }
+                    let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                        continue;
+                    };
+                    if is_excluded_dir_name(&name) || name.eq_ignore_ascii_case("__MACOSX") {
+                        continue;
+                    }
+                    let child_prefix = if parent.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{parent}/{name}")
+                    };
+                    let key = child_prefix.to_lowercase();
+                    buckets.entry(key).or_insert_with(|| ChildBucket {
+                        name,
+                        rel_path_prefix: child_prefix,
+                        folder_id: Some(wf.id),
+                        abs_path: Some(normalize_windows_path(&entry.path())),
+                        asset_count: 0,
+                        direct_asset_count: 0,
+                        sub_dirs: HashSet::new(),
+                        total_bytes: 0,
+                        kind_counts: BTreeMap::new(),
+                        candidates: Vec::new(),
+                    });
+                }
+            }
+        }
+
+        let conn = self.read_conn()?;
+        let mut conditions: Vec<String> = Vec::new();
+        let mut binds: Vec<Value> = Vec::new();
+
+        if !include_missing {
+            conditions.push("a.is_missing = 0".to_string());
+        }
+        if let Some(fid) = folder_id {
+            binds.push(Value::Integer(fid));
+            conditions.push(format!("a.folder_id = ?{}", binds.len()));
+        }
+        if !kinds.is_empty() {
+            let placeholders: Vec<String> = kinds
+                .iter()
+                .map(|k| {
+                    binds.push(Value::Text(k.as_str().to_string()));
+                    format!("?{}", binds.len())
+                })
+                .collect();
+            conditions.push(format!("a.kind IN ({})", placeholders.join(",")));
+        }
+        if !parent.is_empty() {
+            binds.push(Value::Text(format!("{parent}/%")));
+            conditions.push(format!(
+                "LOWER(REPLACE(a.rel_path, '\\', '/')) LIKE LOWER(?{})",
+                binds.len()
+            ));
+        }
+
+        let where_sql = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", conditions.join(" AND "))
+        };
+        let sql = format!(
+            "SELECT a.id, a.folder_id, a.rel_path, a.kind, a.size_bytes, a.thumb_key, a.index_status, a.waveform_peaks
+             FROM assets a{where_sql}"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(binds.iter()), |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, Option<String>>(7)?,
+            ))
+        })?;
+
+        let mut direct_asset_count: i64 = 0;
+        let mut total_asset_count: i64 = 0;
+
+        for row in rows {
+            let (id, row_fid, rel_path, kind_str, size_bytes, thumb_key, index_status, wave) = row?;
+            let norm = rel_path.replace('\\', "/");
+            let r_segs: Vec<&str> = norm.split('/').filter(|s| !s.is_empty()).collect();
+            if r_segs.len() <= parent_segs.len() {
+                continue;
+            }
+            if !parent_segs
+                .iter()
+                .zip(r_segs.iter())
+                .all(|(p, r)| p.eq_ignore_ascii_case(r) || p.to_lowercase() == r.to_lowercase())
+            {
+                continue;
+            }
+
+            let rest = &r_segs[parent_segs.len()..];
+            total_asset_count += 1;
+
+            if rest.len() == 1 {
+                direct_asset_count += 1;
+                continue;
+            }
+
+            let child_name = rest[0];
+            let child_prefix = if parent.is_empty() {
+                child_name.to_string()
+            } else {
+                format!("{parent}/{child_name}")
+            };
+            let key = child_prefix.to_lowercase();
+            let bucket = buckets.entry(key).or_insert_with(|| ChildBucket {
+                name: child_name.to_string(),
+                rel_path_prefix: child_prefix.clone(),
+                folder_id: Some(row_fid),
+                abs_path: None,
+                asset_count: 0,
+                direct_asset_count: 0,
+                sub_dirs: HashSet::new(),
+                total_bytes: 0,
+                kind_counts: BTreeMap::new(),
+                candidates: Vec::new(),
+            });
+
+            if bucket.folder_id.is_none() {
+                bucket.folder_id = Some(row_fid);
+            }
+            bucket.asset_count += 1;
+            bucket.total_bytes = bucket.total_bytes.saturating_add(size_bytes.max(0) as u64);
+            *bucket.kind_counts.entry(kind_str.clone()).or_insert(0) += 1;
+            if rest.len() == 2 {
+                bucket.direct_asset_count += 1;
+            } else {
+                bucket.sub_dirs.insert(rest[1].to_lowercase());
+            }
+
+            let score = folder_preview_score(
+                &kind_str,
+                &index_status,
+                thumb_key.is_some(),
+                wave.is_some(),
+            );
+            bucket.candidates.push((score, kind_str, id));
+        }
+
+        let mut chosen_ids: Vec<i64> = Vec::new();
+        let mut bucket_preview_ids: HashMap<String, Vec<i64>> = HashMap::with_capacity(buckets.len());
+
+        for (key, bucket) in &mut buckets {
+            bucket
+                .candidates
+                .sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+            let mut picked: Vec<i64> = Vec::with_capacity(4);
+            let mut seen_kinds: HashSet<String> = HashSet::new();
+            for (_, k, id) in &bucket.candidates {
+                if picked.len() >= 4 {
+                    break;
+                }
+                if seen_kinds.insert(k.clone()) {
+                    picked.push(*id);
+                }
+            }
+            if picked.len() < 4 {
+                for (_, _, id) in &bucket.candidates {
+                    if picked.len() >= 4 {
+                        break;
+                    }
+                    if !picked.contains(id) {
+                        picked.push(*id);
+                    }
+                }
+            }
+            chosen_ids.extend_from_slice(&picked);
+            bucket_preview_ids.insert(key.clone(), picked);
+        }
+
+        chosen_ids.sort_unstable();
+        chosen_ids.dedup();
+        let mut asset_map: HashMap<i64, Asset> = HashMap::with_capacity(chosen_ids.len());
+        for chunk in chosen_ids.chunks(500) {
+            let placeholders: Vec<String> =
+                (1..=chunk.len()).map(|i| format!("?{i}")).collect();
+            let q = format!(
+                "SELECT {ASSET_SELECT_COLS_ALIASED} FROM assets a WHERE a.id IN ({})",
+                placeholders.join(",")
+            );
+            let mut astmt = conn.prepare(&q)?;
+            let params_iter = chunk.iter().map(|id| Value::Integer(*id));
+            let arows = astmt.query_map(rusqlite::params_from_iter(params_iter), row_to_asset)?;
+            for item in arows {
+                let asset = item?;
+                asset_map.insert(asset.id, asset);
+            }
+        }
+
+        let folder_path_map: HashMap<i64, &str> =
+            watched.iter().map(|f| (f.id, f.path.as_str())).collect();
+
+        let mut children: Vec<FolderPreviewNode> = buckets
+            .into_iter()
+            .map(|(key, bucket)| {
+                let abs_path = bucket.abs_path.or_else(|| {
+                    bucket.folder_id.and_then(|fid| {
+                        folder_path_map.get(&fid).and_then(|root| {
+                            let cand = Path::new(root)
+                                .join(bucket.rel_path_prefix.replace('/', r"\"));
+                            if cand.is_dir() {
+                                Some(normalize_windows_path(&cand))
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                });
+                let preview_assets = bucket_preview_ids
+                    .get(&key)
+                    .map(|ids| {
+                        ids.iter()
+                            .filter_map(|id| asset_map.get(id).cloned())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                FolderPreviewNode {
+                    name: bucket.name,
+                    rel_path_prefix: bucket.rel_path_prefix,
+                    folder_id: bucket.folder_id,
+                    abs_path,
+                    asset_count: bucket.asset_count,
+                    direct_asset_count: bucket.direct_asset_count,
+                    subfolder_count: bucket.sub_dirs.len() as i64,
+                    total_bytes: bucket.total_bytes,
+                    kind_counts: bucket.kind_counts,
+                    preview_assets,
+                }
+            })
+            .collect();
+
+        children.sort_by(|a, b| natural_name_cmp(&a.name, &b.name));
+
+        Ok(FolderListing {
+            parent_prefix: parent,
+            current_abs_path,
+            current_folder_id,
+            direct_asset_count,
+            total_asset_count,
+            children,
+        })
+    }
+
     pub fn list_size_collision_candidates(&self) -> CoreResult<Vec<Asset>> {
         let conn = self.read_conn()?;
         let sql = format!(
@@ -1541,6 +1872,64 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn folder_preview_score(kind: &str, status: &str, has_thumb: bool, has_wave: bool) -> u8 {
+    let is_ready = status == "ready";
+    if is_ready && has_thumb && !matches!(kind, "lut" | "preset") {
+        return 45;
+    }
+    if is_ready && has_thumb && matches!(kind, "lut" | "preset") {
+        return 40;
+    }
+    if kind == "audio" && has_wave {
+        return 32;
+    }
+    if kind == "font" {
+        return 28;
+    }
+    if matches!(kind, "lut" | "preset") {
+        return 20;
+    }
+    if is_ready {
+        return 16;
+    }
+    10
+}
+
+fn natural_name_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < ab.len() && j < bb.len() {
+        if ab[i].is_ascii_digit() && bb[j].is_ascii_digit() {
+            let mut ei = i;
+            while ei < ab.len() && ab[ei].is_ascii_digit() {
+                ei += 1;
+            }
+            let mut ej = j;
+            while ej < bb.len() && bb[ej].is_ascii_digit() {
+                ej += 1;
+            }
+            let num_a: u64 = std::str::from_utf8(&ab[i..ei]).unwrap_or("0").parse().unwrap_or(0);
+            let num_b: u64 = std::str::from_utf8(&bb[j..ej]).unwrap_or("0").parse().unwrap_or(0);
+            if num_a != num_b {
+                return num_a.cmp(&num_b);
+            }
+            i = ei;
+            j = ej;
+        } else {
+            let ca = ab[i].to_ascii_lowercase();
+            let cb = bb[j].to_ascii_lowercase();
+            if ca != cb {
+                return ca.cmp(&cb);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    ab.len().cmp(&bb.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1710,5 +2099,86 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM assets_fts", [], |r| r.get(0))
             .unwrap();
         assert_eq!(fts_left, 0);
+    }
+
+    #[test]
+    fn list_folder_children_discovers_empty_dirs_aggregates_stats_and_exact_dir_filter() {
+        let dir = TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join("01. Audio").join("01. SFX")).unwrap();
+        std::fs::create_dir_all(dir.path().join("01. Audio").join("02. BGM")).unwrap();
+        std::fs::create_dir_all(dir.path().join("04. Font").join("01. Display")).unwrap();
+
+        let db = Database::open(dir.path().join("folders.db")).unwrap();
+        let folder = db
+            .add_watched_folder(dir.path().to_str().unwrap(), None)
+            .unwrap();
+
+        let files = vec![
+            ScannedFile {
+                path: dir
+                    .path()
+                    .join("01. Audio")
+                    .join("top_note.wav")
+                    .to_string_lossy()
+                    .to_string(),
+                rel_path: "01. Audio/top_note.wav".to_string(),
+                filename: "top_note.wav".to_string(),
+                ext: "wav".to_string(),
+                kind: AssetKind::Audio,
+                size_bytes: 1000,
+                mtime_ms: 100,
+                pack_name: None,
+                auto_tags: vec![],
+            },
+            ScannedFile {
+                path: dir
+                    .path()
+                    .join("01. Audio")
+                    .join("01. SFX")
+                    .join("whoosh.wav")
+                    .to_string_lossy()
+                    .to_string(),
+                rel_path: "01. Audio/01. SFX/whoosh.wav".to_string(),
+                filename: "whoosh.wav".to_string(),
+                ext: "wav".to_string(),
+                kind: AssetKind::Audio,
+                size_bytes: 2500,
+                mtime_ms: 200,
+                pack_name: Some("SFX".to_string()),
+                auto_tags: vec![],
+            },
+        ];
+        db.batch_upsert_scanned_files(folder.id, &files).unwrap();
+
+        let root_listing = db.list_folder_children(None, None, &[], false).unwrap();
+        assert_eq!(root_listing.children.len(), 2);
+        assert_eq!(root_listing.children[0].name, "01. Audio");
+        assert_eq!(root_listing.children[0].asset_count, 2);
+        assert_eq!(root_listing.children[0].direct_asset_count, 1);
+        assert_eq!(root_listing.children[0].subfolder_count, 1);
+        assert_eq!(root_listing.children[0].total_bytes, 3500);
+        assert_eq!(root_listing.children[0].preview_assets.len(), 2);
+        assert_eq!(root_listing.children[1].name, "04. Font");
+        assert_eq!(root_listing.children[1].asset_count, 0);
+
+        let audio_listing = db
+            .list_folder_children(None, Some("01. Audio"), &[], false)
+            .unwrap();
+        assert_eq!(audio_listing.direct_asset_count, 1);
+        assert_eq!(audio_listing.children.len(), 2);
+        assert_eq!(audio_listing.children[0].name, "01. SFX");
+        assert_eq!(audio_listing.children[0].asset_count, 1);
+        assert_eq!(audio_listing.children[1].name, "02. BGM");
+        assert_eq!(audio_listing.children[1].asset_count, 0);
+
+        let direct_page = db
+            .search_assets(&crate::models::SearchQuery {
+                rel_path_prefix: Some("01. Audio".to_string()),
+                exact_dir_only: true,
+                ..crate::models::SearchQuery::default()
+            })
+            .unwrap();
+        assert_eq!(direct_page.total, 1);
+        assert_eq!(direct_page.items[0].filename, "top_note.wav");
     }
 }

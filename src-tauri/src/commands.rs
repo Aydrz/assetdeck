@@ -13,10 +13,10 @@ use assetdeck_core::lut::{
 };
 use assetdeck_core::models::{
     AssetDetail, AssetKind, AssetMetaPatch, AudioTrimResult, CacheStats, CategoryTree,
-    CollectionMutation, CollectionSummary, DuplicateReport, LutSpace, OrganizeExecuteRequest,
-    OrganizeExecutionResult, OrganizePlan, OrganizePlanRequest, PurgeResult, RemoveSummary,
-    ScaffoldResult, ScanSummary, SearchPage, SearchQuery, TagMutation, TagSummary,
-    TrashDuplicatesResult, UndoBatchSummary, UndoExecutionResult, WatchedFolder,
+    CollectionMutation, CollectionSummary, DuplicateReport, FolderListing, LutSpace,
+    OrganizeExecuteRequest, OrganizeExecutionResult, OrganizePlan, OrganizePlanRequest,
+    PurgeResult, RemoveSummary, ScaffoldResult, ScanSummary, SearchPage, SearchQuery, TagMutation,
+    TagSummary, TrashDuplicatesResult, UndoBatchSummary, UndoExecutionResult, WatchedFolder,
     WatchedFolderSummary,
 };
 use assetdeck_core::organizer::{
@@ -450,6 +450,62 @@ pub async fn get_category_tree(state: State<'_, AppState>) -> Result<CategoryTre
     tokio::task::spawn_blocking(move || db.get_category_tree().map_err(|e| e.to_string()))
         .await
         .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn list_folder_children(
+    state: State<'_, AppState>,
+    folder_id: Option<i64>,
+    parent_prefix: Option<String>,
+    kinds: Option<Vec<AssetKind>>,
+    include_missing: Option<bool>,
+) -> Result<FolderListing, String> {
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        db.list_folder_children(
+            folder_id,
+            parent_prefix.as_deref(),
+            kinds.as_deref().unwrap_or(&[]),
+            include_missing.unwrap_or(false),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn reveal_folder_in_explorer(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        let clean = normalize_path_str(&path);
+        let target = Path::new(&clean);
+        if !target.is_dir() {
+            return Err("folder tidak ditemukan di disk".to_string());
+        }
+        let folders = db.list_watched_folders().map_err(|e| e.to_string())?;
+        let allowed = folders
+            .iter()
+            .any(|wf| target.starts_with(Path::new(&normalize_path_str(&wf.path))));
+        if !allowed {
+            return Err("folder berada di luar daftar folder pantauan".to_string());
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let escaped = clean.replace('"', "");
+            Command::new("explorer.exe")
+                .raw_arg(format!("\"{escaped}\""))
+                .spawn()
+                .map_err(|e| format!("gagal membuka Explorer: {e}"))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("task join error: {e}"))?
 }
 
 #[tauri::command]

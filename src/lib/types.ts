@@ -182,6 +182,7 @@ export interface SearchQuery {
   missing_filter?: MissingFilter;
   folder_id?: number | null;
   rel_path_prefix?: string | null;
+  exact_dir_only?: boolean;
   pack_name?: string | null;
   sort_by?: SortBy;
   offset?: number;
@@ -299,6 +300,30 @@ export interface CategoryTree {
   branches: CategoryBranch[];
   packs: PackSummary[];
 }
+
+export interface FolderPreviewNode {
+  name: string;
+  rel_path_prefix: string;
+  folder_id: number | null;
+  abs_path: string | null;
+  asset_count: number;
+  direct_asset_count: number;
+  subfolder_count: number;
+  total_bytes: number;
+  kind_counts: Record<string, number>;
+  preview_assets: Asset[];
+}
+
+export interface FolderListing {
+  parent_prefix: string;
+  current_abs_path: string | null;
+  current_folder_id: number | null;
+  direct_asset_count: number;
+  total_asset_count: number;
+  children: FolderPreviewNode[];
+}
+
+export type LibraryViewMode = "grid" | "folders";
 
 export type OrganizeMode = "copy" | "move";
 

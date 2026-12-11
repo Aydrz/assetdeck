@@ -37,6 +37,8 @@ pub fn run() {
             commands::recheck_ffmpeg,
             commands::scaffold_structured_library,
             commands::get_category_tree,
+            commands::list_folder_children,
+            commands::reveal_folder_in_explorer,
             commands::plan_library_organization,
             commands::execute_library_organization,
             commands::list_undo_batches,

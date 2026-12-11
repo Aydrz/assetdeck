@@ -373,6 +373,8 @@ pub struct SearchQuery {
     #[serde(default)]
     pub rel_path_prefix: Option<String>,
     #[serde(default)]
+    pub exact_dir_only: bool,
+    #[serde(default)]
     pub pack_name: Option<String>,
     #[serde(default)]
     pub sort_by: SortBy,
@@ -473,6 +475,30 @@ pub struct CategoryBranch {
 pub struct CategoryTree {
     pub branches: Vec<CategoryBranch>,
     pub packs: Vec<PackSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FolderPreviewNode {
+    pub name: String,
+    pub rel_path_prefix: String,
+    pub folder_id: Option<i64>,
+    pub abs_path: Option<String>,
+    pub asset_count: i64,
+    pub direct_asset_count: i64,
+    pub subfolder_count: i64,
+    pub total_bytes: u64,
+    pub kind_counts: BTreeMap<String, i64>,
+    pub preview_assets: Vec<Asset>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FolderListing {
+    pub parent_prefix: String,
+    pub current_abs_path: Option<String>,
+    pub current_folder_id: Option<i64>,
+    pub direct_asset_count: i64,
+    pub total_asset_count: i64,
+    pub children: Vec<FolderPreviewNode>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

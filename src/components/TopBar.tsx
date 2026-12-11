@@ -1,4 +1,6 @@
 import {
+  Folder,
+  LayoutGrid,
   Moon,
   PanelRight,
   Search,
@@ -11,7 +13,12 @@ import {
 } from "lucide-react";
 import type { RefObject } from "react";
 import { useI18n } from "../lib/i18n";
-import type { AppLanguage, KindTabId, ThemeMode } from "../lib/types";
+import type {
+  AppLanguage,
+  KindTabId,
+  LibraryViewMode,
+  ThemeMode,
+} from "../lib/types";
 
 const TAB_IDS: KindTabId[] = [
   "all",
@@ -30,6 +37,7 @@ export interface TopBarProps {
   searchText: string;
   searchInputRef: RefObject<HTMLInputElement | null>;
   activeTab: KindTabId;
+  viewMode: LibraryViewMode;
   fontSampleText: string;
   fontSampleSize: number;
   cardSize: number;
@@ -39,6 +47,7 @@ export interface TopBarProps {
   inspectorOpen: boolean;
   onSearchChange: (value: string) => void;
   onTabChange: (tab: KindTabId) => void;
+  onViewModeChange: (mode: LibraryViewMode) => void;
   onFontSampleTextChange: (value: string) => void;
   onFontSampleSizeChange: (size: number) => void;
   onCardSizeChange: (size: number) => void;
@@ -57,6 +66,7 @@ export function TopBar({
   searchText,
   searchInputRef,
   activeTab,
+  viewMode,
   fontSampleText,
   fontSampleSize,
   cardSize,
@@ -66,6 +76,7 @@ export function TopBar({
   inspectorOpen,
   onSearchChange,
   onTabChange,
+  onViewModeChange,
   onFontSampleTextChange,
   onFontSampleSizeChange,
   onCardSizeChange,
@@ -165,6 +176,44 @@ export function TopBar({
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <div
+            role="group"
+            aria-label={t.viewModeNavAria}
+            data-testid="view-mode-switch"
+            className="flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "grid"}
+              aria-label={t.viewModeGrid}
+              onClick={() => onViewModeChange("grid")}
+              className={[
+                "inline-flex h-7 items-center gap-1 rounded-[4px] px-2 text-xs font-medium transition-colors",
+                viewMode === "grid"
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+              ].join(" ")}
+            >
+              <LayoutGrid size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden 2xl:inline">{t.viewModeGrid}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "folders"}
+              aria-label={t.viewModeFolders}
+              onClick={() => onViewModeChange("folders")}
+              className={[
+                "inline-flex h-7 items-center gap-1 rounded-[4px] px-2 text-xs font-medium transition-colors",
+                viewMode === "folders"
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-card)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+              ].join(" ")}
+            >
+              <Folder size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t.viewModeFolders}</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onToggleFilterBar}

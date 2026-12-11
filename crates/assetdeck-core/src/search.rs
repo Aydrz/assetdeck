@@ -252,13 +252,28 @@ impl Database {
             .map(|s| s.trim_matches('/').to_string())
             .filter(|s| !s.is_empty())
         {
-            bind_values.push(Value::Text(raw_prefix.clone()));
-            let p_eq = bind_values.len();
-            bind_values.push(Value::Text(format!("{raw_prefix}/%")));
-            let p_like = bind_values.len();
-            conditions.push(format!(
-                "(LOWER(a.rel_path) = LOWER(?{p_eq}) OR LOWER(a.rel_path) LIKE LOWER(?{p_like}))"
-            ));
+            if effective.exact_dir_only {
+                bind_values.push(Value::Text(raw_prefix.clone()));
+                let p_eq = bind_values.len();
+                bind_values.push(Value::Text(format!("{raw_prefix}/%")));
+                let p_like = bind_values.len();
+                conditions.push(format!(
+                    "(LOWER(REPLACE(a.rel_path, '\\', '/')) LIKE LOWER(?{p_like}) \
+                      AND INSTR(SUBSTR(REPLACE(a.rel_path, '\\', '/'), LENGTH(?{p_eq}) + 2), '/') = 0)"
+                ));
+            } else {
+                bind_values.push(Value::Text(raw_prefix.clone()));
+                let p_eq = bind_values.len();
+                bind_values.push(Value::Text(format!("{raw_prefix}/%")));
+                let p_like = bind_values.len();
+                conditions.push(format!(
+                    "(LOWER(a.rel_path) = LOWER(?{p_eq}) OR LOWER(a.rel_path) LIKE LOWER(?{p_like}))"
+                ));
+            }
+        } else if effective.exact_dir_only {
+            conditions.push(
+                "(a.rel_path NOT LIKE '%/%' AND a.rel_path NOT LIKE '%\\%')".to_string(),
+            );
         }
 
         if let Some(pack) = effective

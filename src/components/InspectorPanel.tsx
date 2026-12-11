@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FolderOpen,
+  FolderTree,
   ImagePlus,
   Layers,
   Palette,
@@ -54,6 +55,7 @@ export interface InspectorPanelProps {
   onOpenLutCompare: () => void;
   onOpenDefaultApp: (assetId: number) => void;
   onRevealExplorer: (assetId: number) => void;
+  onPreviewAssetFolder: (folderRelPath: string) => void;
   onCopyFiles: (assetIds: number[]) => void;
   onCopyPath: (path: string) => void;
   onReextractAsset: (assetId: number) => void;
@@ -88,6 +90,7 @@ export function InspectorPanel({
   onOpenLutCompare,
   onOpenDefaultApp,
   onRevealExplorer,
+  onPreviewAssetFolder,
   onCopyFiles,
   onCopyPath,
   onReextractAsset,
@@ -115,6 +118,13 @@ export function InspectorPanel({
 
   const singleAsset =
     selectedAssets.length === 1 ? (detail?.asset ?? selectedAssets[0]) : null;
+  const singleFolderRel = singleAsset
+    ? singleAsset.rel_path
+        .replace(/\\/g, "/")
+        .split("/")
+        .slice(0, -1)
+        .join("/")
+    : "";
 
   useEffect(() => {
     if (singleAsset && lastAssetIdRef.current !== singleAsset.id) {
@@ -568,9 +578,20 @@ export function InspectorPanel({
             </button>
             <button
               type="button"
+              onClick={() => onPreviewAssetFolder(singleFolderRel)}
+              aria-label={t.previewAssetFolderAria(
+                singleFolderRel || t.allFoldersCrumb
+              )}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--accent-ink)] transition-colors hover:bg-[var(--bg-elevated)]"
+            >
+              <FolderTree size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>{t.previewAssetFolderBtn}</span>
+            </button>
+            <button
+              type="button"
               disabled={singleAsset.is_missing}
               onClick={() => onReextractAsset(singleAsset.id)}
-              className="col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-rail)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] disabled:opacity-50"
             >
               <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
               <span>{t.rescanAssetBtn}</span>
@@ -852,6 +873,7 @@ export function InspectorPanel({
                     : null,
                 ],
                 [t.metaPack, singleAsset.pack_name],
+                [t.metaFolder, singleFolderRel || t.allFoldersCrumb],
                 [t.metaAlpha, singleAsset.has_alpha ? t.metaAlphaYes : null],
                 [
                   t.metaStatus,

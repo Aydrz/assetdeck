@@ -699,4 +699,90 @@ describe("AssetDeck Desktop v0.1.0 UI", () => {
     expect(fixturesSrc).not.toContain("<svg");
     expect(fixturesSrc).not.toContain("data:image/svg+xml");
   });
+
+  it("navigates visual Folder Preview cards per category, drills down to direct assets, and jumps from Inspector", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("DSC04812_Senja_Pelabuhan.ARW").length
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    // Jump straight from InspectorPanel "Preview Folder" on the selected asset.
+    const previewFolderBtn = screen.getByRole("button", {
+      name: /Buka pratinjau folder 05\. Gambar & Desain\/RAW & PSD\/SonyA7/i,
+    });
+    fireEvent.click(previewFolderBtn);
+
+    const folderSection = await screen.findByTestId("folder-preview-section");
+    expect(folderSection).toHaveTextContent("SonyA7");
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("DSC04812_Senja_Pelabuhan.ARW").length
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    // Navigate back to root folders to inspect all 5 asset category cards.
+    fireEvent.click(
+      within(folderSection).getByRole("button", { name: "Semua Folder" })
+    );
+
+    const audioCard = await screen.findByTestId("folder-card-01. Audio");
+    expect(audioCard).toHaveTextContent("01. Audio");
+    expect(
+      screen.getByTestId("folder-card-03. LUT & Preset")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("folder-card-05. Gambar & Desain")
+    ).toBeInTheDocument();
+
+    // Drill down into 03. LUT & Preset -> LUT Log -> CinemaPack leaf.
+    fireEvent.click(
+      within(screen.getByTestId("folder-card-03. LUT & Preset")).getByRole(
+        "button",
+        { name: /Buka pratinjau folder 03\. LUT & Preset/i }
+      )
+    );
+    const lutLogCard = await screen.findByTestId(
+      "folder-card-03. LUT & Preset/LUT Log"
+    );
+    expect(lutLogCard).toHaveTextContent("LUT Log");
+
+    fireEvent.click(
+      within(lutLogCard).getByRole("button", {
+        name: /Buka pratinjau folder LUT Log/i,
+      })
+    );
+    const cinemaCard = await screen.findByTestId(
+      "folder-card-03. LUT & Preset/LUT Log/CinemaPack"
+    );
+    fireEvent.click(
+      within(cinemaCard).getByRole("button", {
+        name: /Buka pratinjau folder CinemaPack/i,
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("SLog3_Teal_Amber_Konser.cube").length
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    // Switch cleanly back to flat Grid for that folder.
+    fireEvent.click(
+      within(screen.getByTestId("folder-preview-section")).getByRole(
+        "button",
+        { name: "Buka di Grid" }
+      )
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("folder-preview-section")
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getAllByText("SLog3_Teal_Amber_Konser.cube").length
+      ).toBeGreaterThanOrEqual(1);
+    });
+  });
 });

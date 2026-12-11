@@ -77,6 +77,7 @@ export interface SidebarProps {
   onOpenCreateCollection: () => void;
   onDeleteCollection: (collectionId: number) => void;
   onToggleTagFilter: (tagId: number) => void;
+  onOpenFolderBrowser: () => void;
   onOpenOrganizer: () => void;
   onOpenDuplicates: () => void;
 }
@@ -110,6 +111,7 @@ export function Sidebar({
   onOpenCreateCollection,
   onDeleteCollection,
   onToggleTagFilter,
+  onOpenFolderBrowser,
   onOpenOrganizer,
   onOpenDuplicates,
 }: SidebarProps) {
@@ -289,6 +291,15 @@ export function Sidebar({
             </button>
             <button
               type="button"
+              onClick={onOpenFolderBrowser}
+              aria-label={t.openFolderBrowserTitle}
+              title={t.openFolderBrowserTitle}
+              className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            >
+              <Folder size={16} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
               onClick={onOpenOrganizer}
               aria-label={t.organizeLibrary}
               title={t.organizeLibrary}
@@ -319,10 +330,20 @@ export function Sidebar({
           <>
             {nonEmptyBranches.length > 0 && (
               <div className="mt-5" data-testid="sidebar-category-tree">
-                <div className="mb-1.5 px-2">
+                <div className="mb-1.5 flex items-center justify-between px-2">
                   <span className="text-xs font-medium text-[var(--text-muted)]">
                     {t.categoriesHeading}
                   </span>
+                  <button
+                    type="button"
+                    onClick={onOpenFolderBrowser}
+                    aria-label={t.openFolderBrowserTitle}
+                    title={t.openFolderBrowserTitle}
+                    className="inline-flex h-6 items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-[11px] font-medium text-[var(--accent-ink)] transition-colors hover:bg-[var(--bg-elevated)]"
+                  >
+                    <Folder size={12} strokeWidth={1.5} aria-hidden="true" />
+                    <span>{t.viewModeFolders}</span>
+                  </button>
                 </div>
                 <ul className="space-y-0.5">
                   {nonEmptyBranches.map((branch) => {

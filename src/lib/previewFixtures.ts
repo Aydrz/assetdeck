@@ -18,6 +18,8 @@ import type {
   DragResult,
   DuplicateGroup,
   DuplicateReport,
+  FolderListing,
+  FolderPreviewNode,
   LutSamplePreset,
   LutSpace,
   OrganizeExecuteRequest,
@@ -1423,7 +1425,7 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
     .filter(Boolean);
 
   const relPrefix = query.rel_path_prefix
-    ? normalizeSlash(query.rel_path_prefix).toLowerCase()
+    ? normalizeSlash(query.rel_path_prefix).replace(/^\/+|\/+$/g, "").toLowerCase()
     : null;
   const packFilter = query.pack_name ? query.pack_name.toLowerCase() : null;
 
@@ -1452,8 +1454,27 @@ function evaluateQuery(rawQuery: SearchQuery): Asset[] {
       return false;
     }
     if (relPrefix) {
-      const normalizedRel = normalizeSlash(asset.rel_path).toLowerCase();
-      if (!normalizedRel.startsWith(relPrefix)) return false;
+      const normalizedRel = normalizeSlash(asset.rel_path)
+        .replace(/^\/+|\/+$/g, "")
+        .toLowerCase();
+      if (query.exact_dir_only) {
+        if (!normalizedRel.startsWith(`${relPrefix}/`)) return false;
+        const rest = normalizedRel.slice(relPrefix.length + 1);
+        if (rest.includes("/")) return false;
+      } else {
+        if (
+          normalizedRel !== relPrefix &&
+          !normalizedRel.startsWith(`${relPrefix}/`)
+        ) {
+          return false;
+        }
+      }
+    } else if (query.exact_dir_only) {
+      const normalizedRel = normalizeSlash(asset.rel_path).replace(
+        /^\/+|\/+$/g,
+        ""
+      );
+      if (normalizedRel.includes("/")) return false;
     }
     if (packFilter) {
       if ((asset.pack_name ?? "").toLowerCase() !== packFilter) return false;
@@ -2035,6 +2056,170 @@ export const previewBackend = {
       .sort((a, b) => b.asset_count - a.asset_count);
 
     return { branches, packs };
+  },
+
+  listFolderChildren(params?: {
+    folder_id?: number | null;
+    parent_prefix?: string | null;
+    kinds?: AssetKind[];
+    include_missing?: boolean;
+  }): FolderListing {
+    const parent = normalizeSlash(params?.parent_prefix ?? "").replace(
+      /^\/+|\/+$/g,
+      ""
+    );
+    const parentSegs = parent.split("/").filter(Boolean);
+    const kindsSet =
+      params?.kinds && params.kinds.length > 0 ? new Set(params.kinds) : null;
+    const includeMissing = params?.include_missing ?? false;
+
+    const targetFolders =
+      params?.folder_id != null
+        ? store.folders.filter((f) => f.id === params.folder_id)
+        : store.folders.filter((f) => f.enabled);
+
+    let currentAbsPath: string | null = null;
+    let currentFolderId: number | null = params?.folder_id ?? null;
+    if (targetFolders.length === 1) {
+      currentFolderId = targetFolders[0].id;
+      currentAbsPath = parent
+        ? `${targetFolders[0].path}\\${parent.replace(/\//g, "\\")}`
+        : targetFolders[0].path;
+    } else if (parent && targetFolders.length > 0) {
+      currentFolderId = targetFolders[0].id;
+      currentAbsPath = `${targetFolders[0].path}\\${parent.replace(/\//g, "\\")}`;
+    }
+
+    const previewScore = (a: Asset): number => {
+      if (a.index_status === "ready" && a.thumb_key && a.kind !== "lut" && a.kind !== "preset") {
+        return 45;
+      }
+      if (a.index_status === "ready" && (a.kind === "lut" || a.kind === "preset")) {
+        return 40;
+      }
+      if (a.kind === "audio" && a.waveform_peaks) return 32;
+      if (a.kind === "font") return 28;
+      if (a.kind === "lut" || a.kind === "preset") return 20;
+      return 12;
+    };
+
+    const buckets = new Map<
+      string,
+      {
+        node: FolderPreviewNode;
+        subDirs: Set<string>;
+        candidates: Asset[];
+      }
+    >();
+
+    let directAssetCount = 0;
+    let totalAssetCount = 0;
+
+    for (const asset of store.assets) {
+      if (!includeMissing && asset.is_missing) continue;
+      if (params?.folder_id != null && asset.folder_id !== params.folder_id) {
+        continue;
+      }
+      if (kindsSet && !kindsSet.has(asset.kind)) continue;
+
+      const rSegs = normalizeSlash(asset.rel_path).split("/").filter(Boolean);
+      if (rSegs.length <= parentSegs.length) continue;
+      const prefixOk = parentSegs.every(
+        (seg, idx) => seg.toLowerCase() === rSegs[idx].toLowerCase()
+      );
+      if (!prefixOk) continue;
+
+      const rest = rSegs.slice(parentSegs.length);
+      totalAssetCount++;
+      if (rest.length === 1) {
+        directAssetCount++;
+        continue;
+      }
+
+      const childName = rest[0];
+      const childPrefix = parent ? `${parent}/${childName}` : childName;
+      const key = childPrefix.toLowerCase();
+      let entry = buckets.get(key);
+      if (!entry) {
+        const wf = store.folders.find((f) => f.id === asset.folder_id);
+        entry = {
+          node: {
+            name: childName,
+            rel_path_prefix: childPrefix,
+            folder_id: asset.folder_id,
+            abs_path: wf
+              ? `${wf.path}\\${childPrefix.replace(/\//g, "\\")}`
+              : null,
+            asset_count: 0,
+            direct_asset_count: 0,
+            subfolder_count: 0,
+            total_bytes: 0,
+            kind_counts: {},
+            preview_assets: [],
+          },
+          subDirs: new Set<string>(),
+          candidates: [],
+        };
+        buckets.set(key, entry);
+      }
+
+      entry.node.asset_count++;
+      entry.node.total_bytes += asset.size_bytes;
+      entry.node.kind_counts[asset.kind] =
+        (entry.node.kind_counts[asset.kind] ?? 0) + 1;
+      if (rest.length === 2) {
+        entry.node.direct_asset_count++;
+      } else {
+        entry.subDirs.add(rest[1].toLowerCase());
+      }
+      entry.candidates.push(asset);
+    }
+
+    const collator = new Intl.Collator(undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+
+    const children: FolderPreviewNode[] = Array.from(buckets.values())
+      .map(({ node, subDirs, candidates }) => {
+        candidates.sort((a, b) => {
+          const diff = previewScore(b) - previewScore(a);
+          return diff !== 0 ? diff : a.id - b.id;
+        });
+        const picked: Asset[] = [];
+        const seenKinds = new Set<string>();
+        for (const cand of candidates) {
+          if (picked.length >= 4) break;
+          if (!seenKinds.has(cand.kind)) {
+            seenKinds.add(cand.kind);
+            picked.push({ ...cand });
+          }
+        }
+        if (picked.length < 4) {
+          const pickedIds = new Set(picked.map((p) => p.id));
+          for (const cand of candidates) {
+            if (picked.length >= 4) break;
+            if (!pickedIds.has(cand.id)) {
+              picked.push({ ...cand });
+            }
+          }
+        }
+        return {
+          ...node,
+          subfolder_count: subDirs.size,
+          preview_assets: picked,
+        };
+      })
+      .sort((a, b) => collator.compare(a.name, b.name));
+
+    return {
+      parent_prefix: parent,
+      current_abs_path: currentAbsPath,
+      current_folder_id: currentFolderId,
+      direct_asset_count: directAssetCount,
+      total_asset_count: totalAssetCount,
+      children,
+    };
   },
 
   planLibraryOrganization(req: OrganizePlanRequest): OrganizePlan {

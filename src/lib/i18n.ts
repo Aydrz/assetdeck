@@ -31,6 +31,31 @@ export interface I18nStrings {
   libraryHeading: string;
   expandSidebar: string;
   collapseSidebar: string;
+  viewModeNavAria: string;
+  viewModeGrid: string;
+  viewModeFolders: string;
+  openFolderBrowserTitle: string;
+  folderBreadcrumbAria: string;
+  upOneFolderAria: string;
+  allFoldersCrumb: string;
+  viewAllInGrid: string;
+  folderExplorerBtn: string;
+  folderSubfoldersBadge: (c: number) => string;
+  folderFilesBadge: (c: number) => string;
+  folderAssetsCount: (c: string) => string;
+  folderMoreCount: (c: number) => string;
+  emptyFolderTile: string;
+  loadingFoldersLabel: string;
+  folderEmptyTitle: string;
+  folderEmptyBody: string;
+  backToParentBtn: string;
+  directFilesHeading: (c: string) => string;
+  openFolderPreviewAria: (name: string) => string;
+  viewFolderGridAria: (name: string) => string;
+  revealFolderAria: (name: string) => string;
+  previewAssetFolderBtn: string;
+  previewAssetFolderAria: (folder: string) => string;
+  metaFolder: string;
   scopeNavAria: string;
   scopeAll: string;
   scopeUntagged: string;
@@ -463,6 +488,32 @@ const ID_STRINGS: I18nStrings = {
   libraryHeading: "Pustaka",
   expandSidebar: "Bentangkan bilah sisi",
   collapseSidebar: "Lipat bilah sisi",
+  viewModeNavAria: "Mode tampilan pustaka",
+  viewModeGrid: "Grid",
+  viewModeFolders: "Folder",
+  openFolderBrowserTitle: "Buka pratinjau folder masing-masing aset",
+  folderBreadcrumbAria: "Jejak navigasi folder",
+  upOneFolderAria: "Naik ke folder induk",
+  allFoldersCrumb: "Semua Folder",
+  viewAllInGrid: "Buka di Grid",
+  folderExplorerBtn: "Explorer",
+  folderSubfoldersBadge: (c) => `${c} subfolder`,
+  folderFilesBadge: (c) => `${c} berkas`,
+  folderAssetsCount: (c) => `${c} aset`,
+  folderMoreCount: (c) => `+${c} lainnya`,
+  emptyFolderTile: "Folder kosong",
+  loadingFoldersLabel: "Memuat pratinjau folder...",
+  folderEmptyTitle: "Belum ada subfolder atau berkas langsung",
+  folderEmptyBody:
+    "Folder ini belum berisi berkas terindeks atau sedang tersaring oleh tab aktif.",
+  backToParentBtn: "Naik ke Induk",
+  directFilesHeading: (c) => `Berkas di folder ini (${c})`,
+  openFolderPreviewAria: (name) => `Buka pratinjau folder ${name}`,
+  viewFolderGridAria: (name) => `Tampilkan seluruh aset ${name} di Grid`,
+  revealFolderAria: (name) => `Buka folder ${name} di Explorer`,
+  previewAssetFolderBtn: "Preview Folder",
+  previewAssetFolderAria: (folder) => `Buka pratinjau folder ${folder}`,
+  metaFolder: "Folder",
   scopeNavAria: "Cakupan pustaka",
   scopeAll: "Semua Aset",
   scopeUntagged: "Belum Ditag",
@@ -930,6 +981,32 @@ const EN_STRINGS: I18nStrings = {
   libraryHeading: "Library",
   expandSidebar: "Expand sidebar",
   collapseSidebar: "Collapse sidebar",
+  viewModeNavAria: "Library view mode",
+  viewModeGrid: "Grid",
+  viewModeFolders: "Folders",
+  openFolderBrowserTitle: "Open folder preview for each asset category",
+  folderBreadcrumbAria: "Folder navigation breadcrumb",
+  upOneFolderAria: "Go up to parent folder",
+  allFoldersCrumb: "All Folders",
+  viewAllInGrid: "Open in Grid",
+  folderExplorerBtn: "Explorer",
+  folderSubfoldersBadge: (c) => (c === 1 ? "1 subfolder" : `${c} subfolders`),
+  folderFilesBadge: (c) => (c === 1 ? "1 file" : `${c} files`),
+  folderAssetsCount: (c) => `${c} assets`,
+  folderMoreCount: (c) => `+${c} more`,
+  emptyFolderTile: "Empty folder",
+  loadingFoldersLabel: "Loading folder previews...",
+  folderEmptyTitle: "No subfolders or direct files here",
+  folderEmptyBody:
+    "This folder has no indexed assets yet or is filtered out by the active tab.",
+  backToParentBtn: "Up to Parent",
+  directFilesHeading: (c) => `Direct files in this folder (${c})`,
+  openFolderPreviewAria: (name) => `Open preview for folder ${name}`,
+  viewFolderGridAria: (name) => `View all assets in ${name} in Grid`,
+  revealFolderAria: (name) => `Open folder ${name} in Explorer`,
+  previewAssetFolderBtn: "Preview Folder",
+  previewAssetFolderAria: (folder) => `Preview folder ${folder}`,
+  metaFolder: "Folder",
   scopeNavAria: "Library scope",
   scopeAll: "All Assets",
   scopeUntagged: "Untagged",

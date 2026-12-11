@@ -11,6 +11,7 @@ import type {
   AppSettingsResponse,
   Asset,
   AssetDetail,
+  AssetKind,
   AssetMetaPatch,
   AssetUpdatedEvent,
   AudioTrimResult,
@@ -21,6 +22,7 @@ import type {
   DragResult,
   DuplicateReport,
   ExternalDropEvent,
+  FolderListing,
   IndexProgressEvent,
   LutSamplePreset,
   LutSpace,
@@ -372,6 +374,30 @@ export async function getCategoryTree(): Promise<CategoryTree> {
     return previewBackend.getCategoryTree();
   }
   return invoke<CategoryTree>("get_category_tree");
+}
+
+export async function listFolderChildren(params?: {
+  folder_id?: number | null;
+  parent_prefix?: string | null;
+  kinds?: AssetKind[];
+  include_missing?: boolean;
+}): Promise<FolderListing> {
+  if (!isTauriRuntime()) {
+    return previewBackend.listFolderChildren(params);
+  }
+  return invoke<FolderListing>("list_folder_children", {
+    folderId: params?.folder_id ?? null,
+    parentPrefix: params?.parent_prefix ?? null,
+    kinds: params?.kinds && params.kinds.length > 0 ? params.kinds : null,
+    includeMissing: params?.include_missing ?? false,
+  });
+}
+
+export async function revealFolderInExplorer(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke<null>("reveal_folder_in_explorer", { path });
 }
 
 export async function planLibraryOrganization(
