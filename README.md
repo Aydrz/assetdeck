@@ -26,11 +26,11 @@ The app runs 100% offline as a single portable `10.13 MB` Windows executable (`x
 
 <p align="center">
   <a href="https://github.com/Aydrz/assetdeck/releases/download/v0.1.0/assetdeck-promo.mp4">
-    <img src="docs/media/promo-poster.png" alt="Watch the AssetDeck Desktop product walkthrough video (1080p, 44.5 seconds)" width="880" />
+    <img src="docs/media/assetdeck-promo.gif" alt="AssetDeck Desktop v0.1.0 animated walkthrough preview (click to play full 1080p HD video with audio)" width="880" />
   </a>
 </p>
 
-Click the poster above to play or download the 44.5-second 1080p walkthrough (`8.89 MB`, H.264 + AAC stereo): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v0.1.0](https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0).
+Click the animated preview above to watch or download the full 44.5-second 1080p HD walkthrough with stereo audio (`8.89 MB`, H.264 + AAC): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v0.1.0](https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0).
 
 ## Visual tour
 
