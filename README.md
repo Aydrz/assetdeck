@@ -8,13 +8,15 @@
   <p>Local-first, non-destructive creative asset library for Windows built with Rust and Tauri v2.</p>
 
   <p>
-    <a href="https://github.com/Aydrz/assetdeck/releases/tag/v1.0.0">Download v1.0.0 (.exe)</a> &middot;
+    <a href="https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0">Download v0.1.0 (Early Preview)</a> &middot;
     <a href="#promo-video">Watch Promo Video</a> &middot;
     <a href="#features-and-supported-formats">Features</a> &middot;
     <a href="#building-from-source">Build from Source</a> &middot;
     <a href="LICENSE">MIT License</a>
   </p>
 </div>
+
+> **Early preview (v0.1.0):** AssetDeck is actively in development and not yet production-ready. Expect rough edges and breaking changes across previews.
 
 AssetDeck indexes creative assets already stored across your folders and external drives without copying, moving, or renaming original files. It stores its SQLite WAL index, WebP thumbnails, audio waveforms, and video filmstrips separately under `%LOCALAPPDATA%\AssetDeck\`, then lets you search, preview, tag, and drag files natively (`CF_HDROP`) into CapCut Desktop, DaVinci Resolve, Adobe Photoshop, Figma, and Windows Explorer.
 
@@ -23,12 +25,12 @@ The app runs 100% offline as a single portable `9.32 MB` Windows executable (`x6
 ## Promo video
 
 <p align="center">
-  <a href="https://github.com/Aydrz/assetdeck/releases/download/v1.0.0/assetdeck-promo.mp4">
+  <a href="https://github.com/Aydrz/assetdeck/releases/download/v0.1.0/assetdeck-promo.mp4">
     <img src="docs/media/promo-poster.png" alt="Watch the AssetDeck Desktop product walkthrough video (1080p, 44.5 seconds)" width="880" />
   </a>
 </p>
 
-Click the poster above to play or download the 44.5-second 1080p walkthrough (`6.84 MB`, H.264 + AAC stereo): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v1.0.0](https://github.com/Aydrz/assetdeck/releases/tag/v1.0.0).
+Click the poster above to play or download the 44.5-second 1080p walkthrough (`6.83 MB`, H.264 + AAC stereo): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v0.1.0](https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0).
 
 ## Visual tour
 
