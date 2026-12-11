@@ -30,7 +30,7 @@ The app runs 100% offline as a single portable `10.13 MB` Windows executable (`x
   </a>
 </p>
 
-Click the poster above to play or download the 44.5-second 1080p walkthrough (`6.83 MB`, H.264 + AAC stereo): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v0.1.0](https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0).
+Click the poster above to play or download the 44.5-second 1080p walkthrough (`8.89 MB`, H.264 + AAC stereo): [direct repository copy](docs/media/assetdeck-promo.mp4) or [GitHub Releases v0.1.0](https://github.com/Aydrz/assetdeck/releases/tag/v0.1.0).
 
 ## Visual tour
 

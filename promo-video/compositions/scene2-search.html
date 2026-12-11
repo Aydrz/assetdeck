@@ -31,7 +31,7 @@
       z-index: 30;
     }
     .s2-title {
-      font-size: 46px;
+      font-size: 44px;
       font-weight: 600;
       letter-spacing: -0.025em;
       color: #f1f5f9;
@@ -52,12 +52,12 @@
       font-weight: 500;
       color: #f1f5f9;
       font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
     .s2-stat-teal {
       color: #2dd4bf;
       font-weight: 600;
     }
-    /* Real AssetDeck desktop stage — zero 3D tilt, flat crisp 1080p presentation */
     .s2-stage-wrap {
       position: absolute;
       left: 140px;
@@ -83,11 +83,10 @@
       height: 1025px;
       display: block;
     }
-    /* Live Search Callout Box (aligned directly over topbar search area so cards stay unobstructed) */
     .s2-search-callout {
       position: absolute;
       top: 10px;
-      left: 300px;
+      left: 292px;
       width: 720px;
       padding: 14px 26px;
       border-radius: 12px;
@@ -129,13 +128,13 @@
       font-size: 28px;
       color: #cbd5e1;
     }
-    /* Match highlight frame over Whoosh audio card and Drone 4K card in real screenshot */
+    /* Match highlight frames aligned to v0.1.0 real-photo assetdeck-dark.png */
     .s2-focus-whoosh {
       position: absolute;
-      left: 616px;
-      top: 74px;
-      width: 336px;
-      height: 298px;
+      left: 622px;
+      top: 82px;
+      width: 320px;
+      height: 286px;
       border-radius: 12px;
       border: 3px solid #2dd4bf;
       background: rgba(45, 212, 191, 0.06);
@@ -144,17 +143,50 @@
     }
     .s2-focus-drone {
       position: absolute;
-      left: 954px;
-      top: 74px;
-      width: 336px;
-      height: 298px;
+      left: 290px;
+      top: 385px;
+      width: 320px;
+      height: 286px;
       border-radius: 12px;
       border: 3px solid #8ba8d6;
       background: rgba(139, 168, 214, 0.06);
       z-index: 12;
       pointer-events: none;
     }
-    /* CIE Lab Dominant Color Swatch Callout Panel */
+    .s2-focus-arw {
+      position: absolute;
+      left: 290px;
+      top: 82px;
+      width: 320px;
+      height: 286px;
+      border-radius: 12px;
+      border: 3px solid #f2b872;
+      z-index: 14;
+      pointer-events: none;
+    }
+    .s2-focus-xmp {
+      position: absolute;
+      left: 954px;
+      top: 385px;
+      width: 320px;
+      height: 286px;
+      border-radius: 12px;
+      border: 3px solid #f2b872;
+      z-index: 14;
+      pointer-events: none;
+    }
+    .s2-focus-tree {
+      position: absolute;
+      left: 10px;
+      top: 368px;
+      width: 256px;
+      height: 360px;
+      border-radius: 12px;
+      border: 2.5px solid #8ba8d6;
+      background: rgba(139, 168, 214, 0.05);
+      z-index: 11;
+      pointer-events: none;
+    }
     .s2-color-callout {
       position: absolute;
       right: 48px;
@@ -198,9 +230,6 @@
       justify-content: center;
       padding: 12px;
     }
-    .s2-swatch-selected {
-      border: 3px solid #f1f5f9;
-    }
     .s2-swatch-hex {
       font-family: "Geist Mono", monospace;
       font-size: 28px;
@@ -210,29 +239,6 @@
       padding: 8px 14px;
       border-radius: 6px;
     }
-    .s2-focus-arw {
-      position: absolute;
-      left: 276px;
-      top: 74px;
-      width: 336px;
-      height: 298px;
-      border-radius: 12px;
-      border: 3px solid #f2b872;
-      z-index: 14;
-      pointer-events: none;
-    }
-    .s2-focus-filmburn {
-      position: absolute;
-      left: 616px;
-      top: 684px;
-      width: 336px;
-      height: 224px;
-      border-radius: 12px;
-      border: 3px solid #f2b872;
-      z-index: 14;
-      pointer-events: none;
-    }
-    /* Crisp desktop cursor (5% frame height = 54px) */
     .s2-cursor {
       position: absolute;
       top: 0;
@@ -247,22 +253,23 @@
   <div id="root" data-composition-id="scene2-search" data-width="1920" data-height="1080">
     <div id="s2-header" class="s2-header" data-beat="true">
       <div class="s2-title">
-        Instant <span class="s2-title-accent">FTS5 search</span> &amp; CIE Lab color filter.
+        Real previews, <span class="s2-title-accent">folder tree</span> &amp; FTS5 search.
       </div>
       <div id="s2-stat-pill" class="s2-stat-pill">
-        <span class="s2-stat-teal">~9 ms</span>
+        <span class="s2-stat-teal">~10.6 ms</span>
         <span>SQLite FTS5 · 10,000+ assets</span>
       </div>
     </div>
 
     <div id="s2-stage-wrap" class="s2-stage-wrap" data-layout-allow-overflow="true">
       <div id="s2-camera" class="s2-camera">
-        <img class="s2-app-img" src="assets/ui/desktop-dark.png" alt="AssetDeck Darkroom workspace" />
+        <img class="s2-app-img" src="assets/ui/assetdeck-dark.png" alt="AssetDeck Darkroom workspace with real photo previews" />
 
+        <div id="s2-focus-tree" class="s2-focus-tree" data-layout-ignore="true"></div>
         <div id="s2-focus-whoosh" class="s2-focus-whoosh" data-layout-ignore="true"></div>
         <div id="s2-focus-drone" class="s2-focus-drone" data-layout-ignore="true"></div>
         <div id="s2-focus-arw" class="s2-focus-arw" data-layout-ignore="true"></div>
-        <div id="s2-focus-filmburn" class="s2-focus-filmburn" data-layout-ignore="true"></div>
+        <div id="s2-focus-xmp" class="s2-focus-xmp" data-layout-ignore="true"></div>
 
         <!-- Enlarged live search bar callout -->
         <div id="s2-search-callout" class="s2-search-callout">
@@ -307,17 +314,17 @@
     window.__timelines = window.__timelines || {};
     const tl = gsap.timeline({ paused: true });
 
-    // Immediate initial hidden states outside paused timeline
+    gsap.set("#s2-focus-tree", { autoAlpha: 0 });
     gsap.set("#s2-focus-whoosh", { autoAlpha: 0 });
     gsap.set("#s2-focus-drone", { autoAlpha: 0 });
     gsap.set("#s2-focus-arw", { autoAlpha: 0 });
-    gsap.set("#s2-focus-filmburn", { autoAlpha: 0 });
+    gsap.set("#s2-focus-xmp", { autoAlpha: 0 });
     gsap.set("#s2-search-callout", { autoAlpha: 0, y: -14 });
     gsap.set("#s2-color-callout", { autoAlpha: 0, y: 24 });
     gsap.set("#s2-stat-pill", { autoAlpha: 0, x: 18 });
     gsap.set("#s2-cursor", { x: 1560, y: 840, autoAlpha: 0 });
 
-    // Real workspace glides cleanly onto stage (0.00 -> 0.55s)
+    // Real workspace glides cleanly onto stage (0.00 -> 0.52s)
     tl.fromTo(
       "#s2-stage-wrap",
       { opacity: 0.4, scale: 1.04 },
@@ -330,6 +337,10 @@
       { opacity: 1, y: 0, duration: 0.36, ease: "power3.out" },
       0.08
     );
+
+    // Highlight Category/Subfolder/Pack sidebar briefly as workspace opens
+    tl.fromTo("#s2-focus-tree", { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 0.28);
+    tl.to("#s2-focus-tree", { autoAlpha: 0, duration: 0.22 }, 1.85);
 
     // Search callout pops on Ctrl+K (local t=0.66s = global 6.20s)
     tl.fromTo(
@@ -357,7 +368,7 @@
       0.90
     );
 
-    // ~9 ms FTS5 stat pill + match highlights lock in (local 1.94s = global 7.48s)
+    // ~10.6 ms FTS5 stat pill + match highlights lock in (local 1.94s = global 7.48s)
     tl.fromTo(
       "#s2-stat-pill",
       { autoAlpha: 0, x: 20 },
@@ -367,7 +378,7 @@
     tl.fromTo("#s2-focus-whoosh", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.22, ease: "power3.out" }, 1.94);
     tl.fromTo("#s2-focus-drone", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.22, ease: "power3.out" }, 2.02);
 
-    // Phase 2: Dismiss search overlay cleanly -> open CIE Lab Dominant Color filter (local 3.05s = global 8.59s)
+    // Phase 2: Dismiss search overlay -> open CIE Lab Dominant Color filter (local 3.02s = global 8.56s)
     tl.to("#s2-search-callout", { autoAlpha: 0, y: -10, duration: 0.22, ease: "power2.in" }, 3.02);
     tl.to(["#s2-focus-whoosh", "#s2-focus-drone"], { autoAlpha: 0, duration: 0.2 }, 3.02);
 
@@ -394,21 +405,20 @@
       3.64
     );
 
-    // Warm matching cards lock into focus (ARW harbor dusk + FilmBurn)
+    // Warm matching cards lock into focus (Real ARW dusk + Real XMP Editorial portrait)
     tl.fromTo("#s2-focus-arw", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.24, ease: "power3.out" }, 3.70);
-    tl.fromTo("#s2-focus-filmburn", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.24, ease: "power3.out" }, 3.78);
+    tl.fromTo("#s2-focus-xmp", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.24, ease: "power3.out" }, 3.78);
 
-    // Carry into Scene 3: cursor glides onto Whoosh_Cepat_Transisi.wav & camera punches directly into it! (local 5.35 -> 6.46s)
+    // Carry into Scene 3: cursor glides onto Whoosh_Cepat_Transisi.wav & camera punches directly into it
     tl.to("#s2-color-callout", { autoAlpha: 0, y: 18, duration: 0.24, ease: "power2.in" }, 5.20);
-    tl.to(["#s2-focus-arw", "#s2-focus-filmburn"], { autoAlpha: 0, duration: 0.2 }, 5.20);
-    tl.to("#s2-cursor", { x: 760, y: 215, duration: 0.48, ease: "power2.inOut" }, 5.25);
+    tl.to(["#s2-focus-arw", "#s2-focus-xmp"], { autoAlpha: 0, duration: 0.2 }, 5.20);
+    tl.to("#s2-cursor", { x: 760, y: 220, duration: 0.48, ease: "power2.inOut" }, 5.25);
     tl.to("#s2-focus-whoosh", { autoAlpha: 1, duration: 0.18 }, 5.65);
 
-    // Smooth punch-in zoom toward the Whoosh audio card (centered at x=784, y=220 inside 1640x912)
     tl.fromTo(
       "#s2-camera",
       { scale: 1, x: 0, y: 0 },
-      { scale: 2.35, x: 65, y: 315, duration: 0.62, ease: "power3.in" },
+      { scale: 2.35, x: 65, y: 310, duration: 0.62, ease: "power3.in" },
       5.84
     );
     tl.to("#s2-header", { opacity: 0, duration: 0.28, ease: "power2.in" }, 5.96);

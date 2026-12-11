@@ -23,7 +23,7 @@
     .s5-stage {
       position: absolute;
       inset: 0;
-      padding: 58px 140px 64px 140px;
+      padding: 54px 140px 58px 140px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -32,12 +32,14 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 24px;
     }
     .s5-headline {
-      font-size: 46px;
+      font-size: 42px;
       font-weight: 600;
       letter-spacing: -0.025em;
       color: #f1f5f9;
+      white-space: nowrap;
     }
     .s5-accent {
       color: #8ba8d6;
@@ -54,15 +56,21 @@
       font-size: 28px;
       color: #f1f5f9;
       font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
     }
     .s5-teal {
       color: #2dd4bf;
       font-weight: 600;
     }
-    /* Authentic AssetDeck Quick Look LUT Modal */
-    .s5-modal {
+    .s5-deck-slot {
+      position: relative;
       width: 100%;
-      height: 856px;
+      height: 874px;
+    }
+    /* Phase A: Real-Photo S-Log3 -> Graded Quick Look Split Modal */
+    .s5-modal {
+      position: absolute;
+      inset: 0;
       border-radius: 16px;
       background: #181c27;
       border: 2px solid #232938;
@@ -83,18 +91,32 @@
     .s5-modal-file {
       display: flex;
       align-items: center;
-      gap: 18px;
+      gap: 16px;
     }
     .s5-modal-name {
       font-size: 30px;
       font-weight: 600;
       color: #f1f5f9;
     }
-    .s5-modal-spec {
+    .s5-tag-log {
+      padding: 6px 14px;
+      border-radius: 6px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid #fbbf24;
       font-family: "Geist Mono", monospace;
-      font-size: 28px;
-      color: #94a3b8;
-      font-variant-numeric: tabular-nums;
+      font-size: 29px;
+      font-weight: 700;
+      color: #fbbf24;
+    }
+    .s5-tag-xmp {
+      padding: 6px 14px;
+      border-radius: 6px;
+      background: rgba(45, 212, 191, 0.14);
+      border: 1px solid #2dd4bf;
+      font-family: "Geist Mono", monospace;
+      font-size: 29px;
+      font-weight: 700;
+      color: #2dd4bf;
     }
     .s5-modal-pill {
       padding: 10px 20px;
@@ -102,29 +124,29 @@
       background: #212736;
       border: 1px solid #3a4459;
       font-family: "Geist Mono", monospace;
-      font-size: 28px;
+      font-size: 29px;
       color: #8ba8d6;
     }
     .s5-compare-area {
       position: relative;
       flex: 1;
-      background: #131720;
+      background: #0d1017;
       overflow: hidden;
     }
     .s5-plate {
       position: absolute;
       inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 46px 110px 36px 110px;
+      overflow: hidden;
     }
-    .s5-plate-svg {
+    .s5-photo {
       width: 100%;
       height: 100%;
-      max-width: 1260px;
-      max-height: 590px;
+      object-fit: cover;
+      object-position: center 22%;
       display: block;
+    }
+    .s5-photo-graded {
+      filter: contrast(1.12) saturate(1.18) sepia(0.08);
     }
     .s5-corner-tag {
       position: absolute;
@@ -140,7 +162,7 @@
     }
     .s5-tag-before {
       left: 32px;
-      color: #cbd5e1;
+      color: #fbbf24;
     }
     .s5-tag-after {
       right: 32px;
@@ -150,7 +172,7 @@
       position: absolute;
       top: 0;
       bottom: 0;
-      left: 50%;
+      left: 84%;
       width: 3px;
       background: #f1f5f9;
       z-index: 20;
@@ -174,7 +196,6 @@
       font-weight: 600;
       color: #f1f5f9;
     }
-    /* Bottom control strip with authentic Payno 45-deg hatch Intensity bar */
     .s5-controls {
       height: 92px;
       padding: 0 36px;
@@ -244,6 +265,37 @@
       );
       transform-origin: left center;
     }
+    /* Phase B: Real 4-Way LUT & XMP Comparison Wall */
+    .s5-wall {
+      position: absolute;
+      inset: 0;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid #8ba8d6;
+      background: #12151e;
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65);
+    }
+    .s5-wall-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+      display: block;
+    }
+    .s5-wall-pill {
+      position: absolute;
+      right: 28px;
+      bottom: 24px;
+      padding: 12px 24px;
+      border-radius: 10px;
+      background: rgba(13, 16, 23, 0.92);
+      border: 1.5px solid #2dd4bf;
+      font-family: "Geist Mono", monospace;
+      font-size: 29px;
+      font-weight: 600;
+      color: #2dd4bf;
+      z-index: 12;
+    }
     .s5-cursor {
       position: absolute;
       top: 0;
@@ -258,133 +310,73 @@
   <div id="root" data-composition-id="scene5-lut" data-width="1920" data-height="1080">
     <div id="s5-stage" class="s5-stage">
       <div id="s5-header" class="s5-header" data-beat="true">
-        <div class="s5-headline">
-          Grade-test <span class="s5-accent">.cube LUTs</span> in 8.4 ms. Parallel Rust + Rayon.
+        <div id="s5-headline" class="s5-headline">
+          Real-photo <span class="s5-accent">.cube LUTs &amp; .xmp.</span> Auto LOG / Rec.709.
         </div>
         <div id="s5-bench-pill" class="s5-bench-pill">
-          <span class="s5-teal">8.44 ms</span>
-          <span>33x33x33 Trilinear</span>
+          <span class="s5-teal">11.4 ms</span>
+          <span id="s5-bench-sub">Rust + Rayon 33³</span>
         </div>
       </div>
 
-      <div id="s5-modal" class="s5-modal">
-        <div class="s5-modal-bar">
-          <div class="s5-modal-file">
-            <span class="s5-modal-name">SLog3_Teal_Amber_Konser.cube</span>
-            <span class="s5-modal-spec">CUBE · 33x33x33 · 920 KB</span>
-          </div>
-          <div class="s5-modal-pill">Quick Look · 3D LUT</div>
-        </div>
-
-        <div id="s5-compare-area" class="s5-compare-area">
-          <!-- BEFORE PLATE (Exact S-LOG3 NEUTRAL Macbeth palette from previewFixtures.ts) -->
-          <div class="s5-plate">
-            <svg class="s5-plate-svg" viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="s5RampBefore" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#283342" />
-                  <stop offset="50%" stop-color="#69798C" />
-                  <stop offset="100%" stop-color="#C8D0DB" />
-                </linearGradient>
-              </defs>
-              <rect x="40" y="26" width="880" height="106" rx="14" fill="url(#s5RampBefore)" />
-              <g>
-                <rect x="40" y="154" width="146" height="32" rx="6" fill="#181C22" />
-                <rect x="187" y="154" width="146" height="32" rx="6" fill="#3B4252" />
-                <rect x="334" y="154" width="146" height="32" rx="6" fill="#64748B" />
-                <rect x="481" y="154" width="146" height="32" rx="6" fill="#94A3B8" />
-                <rect x="628" y="154" width="146" height="32" rx="6" fill="#CBD5E1" />
-                <rect x="775" y="154" width="145" height="32" rx="6" fill="#F1F5F9" />
-              </g>
-              <!-- Row 1 ungraded Macbeth swatches -->
-              <g stroke="#ffffff" stroke-opacity="0.14" stroke-width="2">
-                <rect x="40" y="216" width="128" height="122" rx="12" fill="#735A4B" />
-                <rect x="190" y="216" width="128" height="122" rx="12" fill="#C49C87" />
-                <rect x="340" y="216" width="128" height="122" rx="12" fill="#60758C" />
-                <rect x="490" y="216" width="128" height="122" rx="12" fill="#5B6D54" />
-                <rect x="640" y="216" width="128" height="122" rx="12" fill="#7D7291" />
-                <rect x="790" y="216" width="130" height="122" rx="12" fill="#63948B" />
-              </g>
-              <!-- Row 2 ungraded Macbeth swatches -->
-              <g stroke="#ffffff" stroke-opacity="0.14" stroke-width="2">
-                <rect x="40" y="362" width="128" height="122" rx="12" fill="#C97C42" />
-                <rect x="190" y="362" width="128" height="122" rx="12" fill="#4F6590" />
-                <rect x="340" y="362" width="128" height="122" rx="12" fill="#B05B62" />
-                <rect x="490" y="362" width="128" height="122" rx="12" fill="#5E4C6D" />
-                <rect x="640" y="362" width="128" height="122" rx="12" fill="#8DA356" />
-                <rect x="790" y="362" width="130" height="122" rx="12" fill="#D4A448" />
-              </g>
-              <text x="40" y="524" fill="#94A3B8" font-size="28" font-family="Geist Mono, monospace" data-layout-ignore="true">S-LOG3 NEUTRAL</text>
-            </svg>
+      <div class="s5-deck-slot" data-layout-allow-overflow="true">
+        <!-- Phase A: Real S-Log3 -> Graded Before/After Quick Look -->
+        <div id="s5-modal" class="s5-modal">
+          <div class="s5-modal-bar">
+            <div class="s5-modal-file">
+              <span class="s5-modal-name">SLog3_Teal_Amber_Konser.cube</span>
+              <span class="s5-tag-log">LOG</span>
+              <span class="s5-tag-xmp">REC.709 / XMP</span>
+            </div>
+            <div class="s5-modal-pill">Auto-Tagged · 33x33x33</div>
           </div>
 
-          <!-- AFTER PLATE (Exact TEAL AMBER 33 graded Macbeth palette, live clipped!) -->
-          <div id="s5-after-plate" class="s5-plate">
-            <svg class="s5-plate-svg" viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="s5RampAfter" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#122733" />
-                  <stop offset="50%" stop-color="#1F6A73" />
-                  <stop offset="100%" stop-color="#E69C57" />
-                </linearGradient>
-              </defs>
-              <rect x="40" y="26" width="880" height="106" rx="14" fill="url(#s5RampAfter)" />
-              <g>
-                <rect x="40" y="154" width="146" height="32" rx="6" fill="#181C22" />
-                <rect x="187" y="154" width="146" height="32" rx="6" fill="#3B4252" />
-                <rect x="334" y="154" width="146" height="32" rx="6" fill="#64748B" />
-                <rect x="481" y="154" width="146" height="32" rx="6" fill="#94A3B8" />
-                <rect x="628" y="154" width="146" height="32" rx="6" fill="#CBD5E1" />
-                <rect x="775" y="154" width="145" height="32" rx="6" fill="#F1F5F9" />
-              </g>
-              <!-- Row 1 graded Macbeth swatches -->
-              <g stroke="#ffffff" stroke-opacity="0.16" stroke-width="2">
-                <rect x="40" y="216" width="128" height="122" rx="12" fill="#594238" />
-                <rect x="190" y="216" width="128" height="122" rx="12" fill="#D49876" />
-                <rect x="340" y="216" width="128" height="122" rx="12" fill="#295E6A" />
-                <rect x="490" y="216" width="128" height="122" rx="12" fill="#36635B" />
-                <rect x="640" y="216" width="128" height="122" rx="12" fill="#485C75" />
-                <rect x="790" y="216" width="130" height="122" rx="12" fill="#2AA89C" />
-              </g>
-              <!-- Row 2 graded Macbeth swatches -->
-              <g stroke="#ffffff" stroke-opacity="0.16" stroke-width="2">
-                <rect x="40" y="362" width="128" height="122" rx="12" fill="#E0843C" />
-                <rect x="190" y="362" width="128" height="122" rx="12" fill="#254F70" />
-                <rect x="340" y="362" width="128" height="122" rx="12" fill="#BA4B4D" />
-                <rect x="490" y="362" width="128" height="122" rx="12" fill="#364059" />
-                <rect x="640" y="362" width="128" height="122" rx="12" fill="#588560" />
-                <rect x="790" y="362" width="130" height="122" rx="12" fill="#E8A446" />
-              </g>
-              <text x="920" y="524" fill="#CBD5E1" font-size="28" font-family="Geist Mono, monospace" text-anchor="end" data-layout-ignore="true">TEAL AMBER 33</text>
-            </svg>
+          <div id="s5-compare-area" class="s5-compare-area" data-layout-allow-overflow="true">
+            <!-- BEFORE PLATE: Real Sony S-Log3 flat log sample -->
+            <div class="s5-plate">
+              <img class="s5-photo" src="assets/ui/sample_log.jpg" alt="Real Sony S-Log3 flat input photo" />
+            </div>
+
+            <!-- AFTER PLATE: Real graded Rec.709 daylight sample -->
+            <div id="s5-after-plate" class="s5-plate">
+              <img class="s5-photo s5-photo-graded" src="assets/ui/sample_rec709.jpg" alt="Graded Rec.709 photo after 3D LUT" />
+            </div>
+
+            <div class="s5-corner-tag s5-tag-before">Before · S-Log3 Input</div>
+            <div class="s5-corner-tag s5-tag-after">After · Graded 100%</div>
+
+            <div id="s5-divider" class="s5-divider" data-layout-ignore="true">
+              <div class="s5-handle">&lt;&gt;</div>
+            </div>
           </div>
 
-          <div class="s5-corner-tag s5-tag-before">Before</div>
-          <div class="s5-corner-tag s5-tag-after">After 100%</div>
+          <div class="s5-controls">
+            <div class="s5-ctrl-group">
+              <span class="s5-ctrl-label">Split</span>
+              <div class="s5-split-track">
+                <div id="s5-split-thumb" class="s5-split-thumb" style="left: 84%"></div>
+              </div>
+              <span id="s5-split-val" class="s5-ctrl-val">84%</span>
+            </div>
 
-          <!-- Split divider line + circular handle -->
-          <div id="s5-divider" class="s5-divider" data-layout-ignore="true">
-            <div class="s5-handle">&lt;&gt;</div>
+            <div class="s5-ctrl-group" style="flex: 1.35">
+              <span class="s5-ctrl-label">Intensity</span>
+              <div class="s5-hatch-track">
+                <div id="s5-hatch-fill" class="s5-hatch-fill"></div>
+              </div>
+              <span id="s5-int-val" class="s5-ctrl-val">100%</span>
+            </div>
           </div>
         </div>
 
-        <!-- Modal bottom controls -->
-        <div class="s5-controls">
-          <div class="s5-ctrl-group">
-            <span class="s5-ctrl-label">Split</span>
-            <div class="s5-split-track">
-              <div id="s5-split-thumb" class="s5-split-thumb" style="left: 16%"></div>
-            </div>
-            <span id="s5-split-val" class="s5-ctrl-val">16%</span>
-          </div>
-
-          <div class="s5-ctrl-group" style="flex: 1.35">
-            <span class="s5-ctrl-label">Intensity</span>
-            <div class="s5-hatch-track">
-              <div id="s5-hatch-fill" class="s5-hatch-fill"></div>
-            </div>
-            <span id="s5-int-val" class="s5-ctrl-val">100%</span>
-          </div>
+        <!-- Phase B: Real 4-Way LUT & Lightroom .xmp Comparison Wall -->
+        <div id="s5-wall" class="s5-wall" data-layout-allow-overflow="true">
+          <img
+            class="s5-wall-img"
+            src="assets/ui/assetdeck-lut-compare.png"
+            alt="AssetDeck 4-way LUT and Lightroom XMP comparison wall on real photography"
+          />
+          <div class="s5-wall-pill">4-Way LUT &amp; XMP Comparison Wall</div>
         </div>
       </div>
     </div>
@@ -402,10 +394,10 @@
     const thumbEl = document.getElementById("s5-split-thumb");
     const splitValEl = document.getElementById("s5-split-val");
     const intValEl = document.getElementById("s5-int-val");
+    const benchSub = document.getElementById("s5-bench-sub");
 
     function applySplit(pct) {
       const p = Math.max(4, Math.min(96, pct));
-      // Right side of divider shows After (graded); Left side shows Before (neutral)
       afterPlate.style.clipPath = "inset(0 0 0 " + p.toFixed(2) + "%)";
       dividerEl.style.left = p.toFixed(2) + "%";
       thumbEl.style.left = p.toFixed(2) + "%";
@@ -415,7 +407,9 @@
 
     const tl = gsap.timeline({ paused: true });
 
-    // Modal expands cleanly out of the darkroom (0.00 -> 0.45s)
+    gsap.set("#s5-wall", { autoAlpha: 0, scale: 0.96 });
+
+    // Phase A modal opens cleanly (0.00 -> 0.45s)
     tl.fromTo(
       "#s5-modal",
       { scale: 0.94, opacity: 0.25 },
@@ -429,14 +423,9 @@
       0.08
     );
 
-    // Payno 45-deg hatch Intensity bar sweeps cleanly to 100%
+    // Payno 45-deg hatch Intensity bar sweeps to 100%
     const intState = { v: 30 };
-    tl.fromTo(
-      "#s5-hatch-fill",
-      { scaleX: 0.3 },
-      { scaleX: 1, duration: 0.72, ease: "power3.out" },
-      0.35
-    );
+    tl.fromTo("#s5-hatch-fill", { scaleX: 0.3 }, { scaleX: 1, duration: 0.72, ease: "power3.out" }, 0.35);
     tl.fromTo(
       intState,
       { v: 30 },
@@ -451,7 +440,7 @@
       0.35
     );
 
-    // Cursor enters to grab divider at 84% (offset slightly below handle so '<>' stays 100% crisp)
+    // Cursor enters to grab divider at 84%
     tl.fromTo(
       "#s5-cursor",
       { autoAlpha: 0, x: 1700, y: 740 },
@@ -459,36 +448,48 @@
       0.68
     );
 
-    // Sweep 1: 84% -> 10% (revealing full Teal Amber 33 grade across all 12 Macbeth patches! local 1.20 -> 2.75s = global 26.12 -> 27.67s)
+    // Sweep 1: 84% -> 10% revealing real graded daylight photo over flat S-Log3! (local 1.20 -> 2.75s)
     const splitObj = { p: 84 };
-    tl.to(splitObj, {
-      p: 10,
-      duration: 1.55,
-      ease: "power2.inOut",
-      onUpdate: () => applySplit(splitObj.p),
-    }, 1.20);
+    tl.to(
+      splitObj,
+      {
+        p: 10,
+        duration: 1.55,
+        ease: "power2.inOut",
+        onUpdate: () => applySplit(splitObj.p),
+      },
+      1.20
+    );
     tl.to("#s5-cursor", { x: 310, y: 584, duration: 1.55, ease: "power2.inOut" }, 1.20);
 
-    // Hold full grade briefly (2.75 -> 3.60s)
-
-    // Sweep 2: 10% -> 50% (clean balanced Before/After split, local 3.60 -> 4.65s = global 28.52 -> 29.57s)
-    tl.to(splitObj, {
-      p: 50,
-      duration: 1.05,
-      ease: "power2.inOut",
-      onUpdate: () => applySplit(splitObj.p),
-    }, 3.60);
-    tl.to("#s5-cursor", { x: 974, y: 584, duration: 1.05, ease: "power2.inOut" }, 3.60);
-
-    // Subtle emphasis pulse on 8.44 ms benchmark pill once split settles (4.70s)
+    // Phase B: Reveal real 4-Way LUT & XMP Comparison Wall (no overlap with Phase A modal!)
+    tl.to("#s5-cursor", { autoAlpha: 0, duration: 0.20 }, 3.45);
+    tl.to("#s5-modal", { autoAlpha: 0, scale: 0.96, duration: 0.20, ease: "power2.in" }, 3.50);
     tl.fromTo(
-      "#s5-bench-pill",
-      { borderColor: "#232938" },
-      { borderColor: "#2DD4BF", duration: 0.25 },
-      4.65
+      "#s5-wall",
+      { autoAlpha: 0, scale: 1.04 },
+      { autoAlpha: 1, scale: 1, duration: 0.40, ease: "expo.out" },
+      3.74
     );
 
-    // Hold balanced 50/50 split cleanly for ~1.9s (4.65 -> 6.58s), then smooth exit
+    const wallState = { w: 0 };
+    tl.fromTo(
+      wallState,
+      { w: 0 },
+      {
+        w: 1,
+        duration: 0.02,
+        onUpdate: () => {
+          benchSub.textContent = wallState.w >= 0.5 ? "4-Way LUT & XMP Wall" : "Rust + Rayon 33³";
+        },
+      },
+      3.78
+    );
+
+    // Emphasis pulse on benchmark pill right on ping cue (4.65s)
+    tl.fromTo("#s5-bench-pill", { borderColor: "#232938" }, { borderColor: "#2DD4BF", duration: 0.25 }, 4.65);
+
+    // Hold 4-Way Comparison Wall rock-solid until 6.60s, then smooth exit
     tl.to("#s5-stage", { opacity: 0.2, scale: 0.97, duration: 0.32, ease: "power2.in" }, 6.60);
 
     window.__timelines["scene5-lut"] = tl;
