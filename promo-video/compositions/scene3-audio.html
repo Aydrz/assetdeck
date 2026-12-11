@@ -1,0 +1,368 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("assets/fonts/Geist-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("assets/fonts/GeistMono-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #12151e;
+      font-family: "Geist", sans-serif;
+      color: #f1f5f9;
+    }
+    .s3-stage {
+      position: absolute;
+      inset: 0;
+      padding: 84px 160px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s3-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s3-headline {
+      font-size: 52px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: #f1f5f9;
+    }
+    .s3-headline-accent {
+      color: #8ba8d6;
+    }
+    .s3-hover-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 26px;
+      border-radius: 10px;
+      background: #181c27;
+      border: 1px solid #2dd4bf;
+      font-size: 28px;
+      font-weight: 500;
+      color: #f1f5f9;
+    }
+    .s3-teal-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #2dd4bf;
+    }
+    .s3-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      margin-top: 28px;
+    }
+    .s3-card {
+      position: relative;
+      border-radius: 16px;
+      background: #181c27;
+      border: 2px solid #232938;
+      padding: 30px 38px 34px 38px;
+      overflow: hidden;
+    }
+    .s3-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .s3-card-left {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .s3-play-circle {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: #212736;
+      border: 1px solid #3a4459;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .s3-filename {
+      font-size: 34px;
+      font-weight: 600;
+      color: #f1f5f9;
+      letter-spacing: -0.015em;
+    }
+    .s3-meta {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .s3-time-live {
+      color: #2dd4bf;
+      font-weight: 600;
+    }
+    .s3-wave-box {
+      position: relative;
+      height: 186px;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .s3-wave-box-compact {
+      height: 144px;
+    }
+    .s3-bar {
+      flex: 1;
+      border-radius: 999px;
+      background: #3a4459;
+    }
+    .s3-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 3px;
+      background: #2dd4bf;
+      pointer-events: none;
+    }
+    .s3-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+      margin-top: 10px;
+    }
+    .s3-cursor {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 54px;
+      height: 54px;
+      z-index: 40;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene3-audio" data-width="1920" data-height="1080">
+    <div id="s3-stage" class="s3-stage">
+      <div id="s3-top-row" class="s3-top-row" data-beat="true">
+        <div class="s3-headline">
+          Hover to audition SFX. <span class="s3-headline-accent">No external player.</span>
+        </div>
+        <div class="s3-hover-pill">
+          <span class="s3-teal-dot"></span>
+          <span>Hover-to-Play Active</span>
+        </div>
+      </div>
+
+      <div class="s3-cards">
+        <!-- Card 1: Whoosh_Cepat_Transisi.wav (Exact 96-bar capsule waveform) -->
+        <div id="s3-card-1" class="s3-card">
+          <div class="s3-card-top">
+            <div class="s3-card-left">
+              <div id="s3-play-1" class="s3-play-circle">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="#8BA8D6">
+                  <polygon points="7,4 20,12 7,20" />
+                </svg>
+              </div>
+              <div class="s3-filename">Whoosh_Cepat_Transisi.wav</div>
+            </div>
+            <div class="s3-meta">
+              <span>WAV 48 kHz</span>
+              <span>·</span>
+              <span>Stereo</span>
+              <span>·</span>
+              <span id="s3-time-1" class="s3-time-live">00:00.0 / 00:02.1</span>
+            </div>
+          </div>
+          <div id="s3-wave-1" class="s3-wave-box">
+            <div id="s3-head-1" class="s3-playhead"></div>
+          </div>
+        </div>
+
+        <!-- Card 2: Sub_Boom_Impact.wav -->
+        <div id="s3-card-2" class="s3-card">
+          <div class="s3-card-top">
+            <div class="s3-card-left">
+              <div id="s3-play-2" class="s3-play-circle">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="#8BA8D6">
+                  <polygon points="7,4 20,12 7,20" />
+                </svg>
+              </div>
+              <div class="s3-filename">Sub_Boom_Impact.wav</div>
+            </div>
+            <div class="s3-meta">
+              <span>WAV 48 kHz</span>
+              <span>·</span>
+              <span>2.2 MB</span>
+              <span>·</span>
+              <span id="s3-time-2" class="s3-time-live">00:00.0 / 00:03.4</span>
+            </div>
+          </div>
+          <div id="s3-wave-2" class="s3-wave-box s3-wave-box-compact">
+            <div id="s3-head-2" class="s3-playhead"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="s3-footer" class="s3-footer">
+        <span>96-bar peak waveforms decoded in Rust (Symphonia)</span>
+        <span>WAV · MP3 · FLAC · OGG · M4A</span>
+      </div>
+    </div>
+
+    <svg id="s3-cursor" class="s3-cursor" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" data-layout-ignore="true">
+      <path d="M6 4 L6 30 L13.2 23.4 L18.5 33 L22.2 31 L16.8 21.5 L26.5 21.5 Z" fill="#F1F5F9" stroke="#0D1017" stroke-width="2.4" stroke-linejoin="round" />
+    </svg>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+
+    // Deterministic 96-bar waveform builder matching AssetDeck previewFixtures.ts
+    function buildBars(containerId, seed, style, maxHeightPx) {
+      const box = document.getElementById(containerId);
+      const bars = [];
+      for (let i = 0; i < 96; i++) {
+        const t = i / 95;
+        let env = 0.5;
+        if (style === "whoosh") {
+          env = Math.exp(-Math.pow((t - 0.52) / 0.24, 2));
+        } else {
+          env = Math.exp(-t * 3.8) * 0.95 + 0.08;
+        }
+        const ripple = 0.72 + 0.28 * Math.abs(Math.sin(i * 0.9 + seed * 3.1));
+        const h = Math.max(12, Math.round(env * ripple * maxHeightPx));
+        const el = document.createElement("div");
+        el.className = "s3-bar";
+        el.style.height = h + "px";
+        box.appendChild(el);
+        bars.push(el);
+      }
+      return bars;
+    }
+
+    const bars1 = buildBars("s3-wave-1", 1, "whoosh", 182);
+    const bars2 = buildBars("s3-wave-2", 2, "hit", 140);
+
+    const time1El = document.getElementById("s3-time-1");
+    const time2El = document.getElementById("s3-time-2");
+    const head1 = document.getElementById("s3-head-1");
+    const head2 = document.getElementById("s3-head-2");
+
+    function paintWave(bars, headEl, timeEl, progress, totalSec, active) {
+      const idxCut = Math.floor(progress * 96);
+      for (let i = 0; i < 96; i++) {
+        if (!active) {
+          bars[i].style.background = "#3A4459";
+        } else if (i <= idxCut) {
+          bars[i].style.background = i >= idxCut - 2 ? "#2DD4BF" : "#8BA8D6";
+        } else {
+          bars[i].style.background = "#3A4459";
+        }
+      }
+      headEl.style.opacity = active ? "1" : "0";
+      headEl.style.left = (progress * 100).toFixed(2) + "%";
+      const cur = (progress * totalSec).toFixed(1);
+      timeEl.textContent = "00:0" + cur + " / 00:0" + totalSec.toFixed(1);
+    }
+
+    paintWave(bars1, head1, time1El, 0, 2.1, false);
+    paintWave(bars2, head2, time2El, 0, 3.4, false);
+
+    const tl = gsap.timeline({ paused: true });
+
+    // Carried entry from Scene 2 punch-in (0.00 -> 0.48s)
+    tl.fromTo(
+      "#s3-stage",
+      { scale: 1.07, opacity: 0.72 },
+      { scale: 1, opacity: 1, duration: 0.46, ease: "expo.out" },
+      0
+    );
+    tl.fromTo(
+      "#s3-card-2",
+      { opacity: 0, y: 26 },
+      { opacity: 1, y: 0, duration: 0.42, ease: "expo.out" },
+      0.16
+    );
+
+    // Cursor enters onto Card 1 waveform (local 0.35 -> 0.72s = global 12.35 -> 12.72s)
+    tl.fromTo(
+      "#s3-cursor",
+      { autoAlpha: 0, x: 1680, y: 780 },
+      { autoAlpha: 1, x: 220, y: 400, duration: 0.46, ease: "power3.out" },
+      0.24
+    );
+
+    // Activate Card 1 & scrub across all 96 bars synchronized with Whoosh SFX (local 0.78 -> 2.75s = global 12.78 -> 14.75s)
+    tl.to("#s3-card-1", { borderColor: "#8BA8D6", duration: 0.16 }, 0.72);
+    const scrub1 = { p: 0 };
+    tl.fromTo(
+      scrub1,
+      { p: 0 },
+      {
+        p: 0.98,
+        duration: 1.98,
+        ease: "power1.inOut",
+        onUpdate: () => {
+          paintWave(bars1, head1, time1El, scrub1.p, 2.1, scrub1.p > 0.001);
+        },
+      },
+      0.78
+    );
+    tl.to(
+      "#s3-cursor",
+      { x: 1690, y: 400, duration: 1.98, ease: "power1.inOut" },
+      0.78
+    );
+
+    // Move down to Card 2 (Sub_Boom_Impact.wav) — matches Sub_Boom SFX at global 15.84s (local 3.84s!)
+    tl.to("#s3-card-1", { borderColor: "#232938", duration: 0.2 }, 3.25);
+    tl.to("#s3-cursor", { x: 245, y: 760, duration: 0.50, ease: "power2.inOut" }, 3.25);
+    tl.to("#s3-card-2", { borderColor: "#2DD4BF", duration: 0.16 }, 3.78);
+
+    const scrub2 = { p: 0 };
+    tl.fromTo(
+      scrub2,
+      { p: 0 },
+      {
+        p: 0.78,
+        duration: 1.90,
+        ease: "power1.out",
+        onUpdate: () => {
+          paintWave(bars2, head2, time2El, scrub2.p, 3.4, scrub2.p > 0.001);
+        },
+      },
+      3.82
+    );
+    tl.to("#s3-cursor", { x: 1380, y: 760, duration: 1.90, ease: "power1.out" }, 3.82);
+
+    // Directional exit whip-left into Scene 4 (local 6.10 -> 6.46s)
+    tl.to(
+      "#s3-stage",
+      { x: -180, opacity: 0.25, duration: 0.34, ease: "power3.in" },
+      6.10
+    );
+
+    window.__timelines["scene3-audio"] = tl;
+    tl.seek(0);
+  </script>
+</template>

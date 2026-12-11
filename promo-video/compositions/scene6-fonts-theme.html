@@ -1,0 +1,477 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("assets/fonts/Geist-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("assets/fonts/GeistMono-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #12151e;
+      font-family: "Geist", sans-serif;
+      color: #f1f5f9;
+    }
+    /* Phase A: Live Font Specimen Workbench */
+    .s6-fonts-stage {
+      position: absolute;
+      inset: 0;
+      padding: 76px 150px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #12151e;
+      z-index: 10;
+    }
+    .s6-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-headline {
+      font-size: 48px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: #f1f5f9;
+    }
+    .s6-accent {
+      color: #8ba8d6;
+    }
+    .s6-ext-row {
+      display: flex;
+      gap: 12px;
+    }
+    .s6-ext {
+      padding: 10px 20px;
+      border-radius: 8px;
+      background: #181c27;
+      border: 1px solid #232938;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #2dd4bf;
+      font-weight: 600;
+    }
+    .s6-input-bar {
+      margin-top: 26px;
+      height: 92px;
+      padding: 0 32px;
+      border-radius: 14px;
+      background: #181c27;
+      border: 2px solid #8ba8d6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-input-left {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+    .s6-input-lbl {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+    }
+    .s6-input-text {
+      font-size: 38px;
+      font-weight: 600;
+      color: #f1f5f9;
+      letter-spacing: -0.015em;
+      display: flex;
+      align-items: center;
+    }
+    .s6-caret {
+      display: inline-block;
+      width: 3px;
+      height: 38px;
+      background: #2dd4bf;
+      margin-left: 5px;
+    }
+    .s6-input-hint {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #8ba8d6;
+    }
+    .s6-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+      margin-top: 28px;
+      flex: 1;
+    }
+    .s6-font-card {
+      border-radius: 16px;
+      background: #181c27;
+      border: 1px solid #232938;
+      padding: 30px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s6-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-card-tag {
+      padding: 8px 16px;
+      border-radius: 6px;
+      background: #212736;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .s6-card-px {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+    }
+    .s6-specimen-wrap {
+      min-height: 280px;
+      display: flex;
+      align-items: center;
+    }
+    .s6-specimen {
+      font-size: 56px;
+      line-height: 1.12;
+      color: #f1f5f9;
+      word-break: break-word;
+    }
+    .s6-spec-semi {
+      font-family: "Geist", sans-serif;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+    .s6-spec-reg {
+      font-family: "Geist", sans-serif;
+      font-weight: 400;
+      letter-spacing: 0.01em;
+    }
+    .s6-spec-mono {
+      font-family: "Geist Mono", monospace;
+      font-weight: 500;
+      font-size: 46px;
+      letter-spacing: -0.02em;
+      color: #8ba8d6;
+    }
+    .s6-card-foot {
+      border-top: 1px solid #232938;
+      padding-top: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-family-name {
+      font-size: 28px;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+    .s6-family-sub {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+    }
+    /* Phase B: Real Darkroom <-> Cloud Light 45-degree Diagonal Wipe */
+    .s6-theme-stage {
+      position: absolute;
+      inset: 0;
+      background: #0d1017;
+      z-index: 20;
+    }
+    .s6-theme-bg {
+      position: absolute;
+      inset: 0;
+    }
+    .s6-theme-bg-dark {
+      background: #0d1017;
+    }
+    .s6-theme-bg-light {
+      background: #f8f9fa;
+    }
+    .s6-theme-bar {
+      position: absolute;
+      top: 56px;
+      left: 140px;
+      right: 140px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 26;
+    }
+    .s6-theme-title {
+      font-size: 46px;
+      font-weight: 600;
+      letter-spacing: -0.024em;
+      color: #f1f5f9;
+    }
+    .s6-theme-pill {
+      padding: 12px 24px;
+      border-radius: 10px;
+      background: #181c27;
+      border: 1px solid #8ba8d6;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #8ba8d6;
+      font-weight: 600;
+    }
+    .s6-ui-slot {
+      position: absolute;
+      left: 140px;
+      top: 152px;
+      width: 1640px;
+      height: 874px;
+      border-radius: 14px;
+      overflow: hidden;
+      z-index: 22;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+    .s6-ui-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .s6-ui-img {
+      width: 1640px;
+      height: 1025px;
+      display: block;
+    }
+    .s6-blade-wrap {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 35;
+    }
+    .s6-blade {
+      position: absolute;
+      top: -540px;
+      left: -260px;
+      width: 220px;
+      height: 2400px;
+      background: #405881;
+      border-left: 5px solid #8ba8d6;
+      border-right: 5px solid #0f766e;
+    }
+    .s6-blade-hatch {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.25) 0px,
+        rgba(255, 255, 255, 0.25) 12px,
+        transparent 12px,
+        transparent 28px
+      );
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene6-fonts-theme" data-width="1920" data-height="1080">
+    <!-- Phase A: Live Font Specimen Typing -->
+    <div id="s6-fonts-stage" class="s6-fonts-stage" data-beat="true">
+      <div class="s6-header">
+        <div class="s6-headline">
+          Live <span class="s6-accent">font specimens.</span> Update every card at once.
+        </div>
+        <div class="s6-ext-row">
+          <span class="s6-ext">.TTF</span>
+          <span class="s6-ext">.OTF</span>
+          <span class="s6-ext">.WOFF2</span>
+        </div>
+      </div>
+
+      <div class="s6-input-bar">
+        <div class="s6-input-left">
+          <span class="s6-input-lbl">SPECIMEN</span>
+          <div class="s6-input-text">
+            <span id="s6-input-typed"></span><span class="s6-caret"></span>
+          </div>
+        </div>
+        <span class="s6-input-hint">Live Preview · 3 families</span>
+      </div>
+
+      <div class="s6-grid">
+        <div class="s6-font-card">
+          <div class="s6-card-top">
+            <span class="s6-card-tag">TTF</span>
+            <span class="s6-card-px">SemiBold 600</span>
+          </div>
+          <div class="s6-specimen-wrap">
+            <div id="s6-spec-1" class="s6-specimen s6-spec-semi">Type to preview</div>
+          </div>
+          <div class="s6-card-foot">
+            <span class="s6-family-name">Geist</span>
+            <span class="s6-family-sub">Display Heading</span>
+          </div>
+        </div>
+
+        <div class="s6-font-card">
+          <div class="s6-card-top">
+            <span class="s6-card-tag">OTF</span>
+            <span class="s6-card-px">Regular 400</span>
+          </div>
+          <div class="s6-specimen-wrap">
+            <div id="s6-spec-2" class="s6-specimen s6-spec-reg">Type to preview</div>
+          </div>
+          <div class="s6-card-foot">
+            <span class="s6-family-name">Geist Sans</span>
+            <span class="s6-family-sub">Editorial UI</span>
+          </div>
+        </div>
+
+        <div class="s6-font-card">
+          <div class="s6-card-top">
+            <span class="s6-card-tag">WOFF2</span>
+            <span class="s6-card-px">Medium 500</span>
+          </div>
+          <div class="s6-specimen-wrap">
+            <div id="s6-spec-3" class="s6-specimen s6-spec-mono">Type to preview</div>
+          </div>
+          <div class="s6-card-foot">
+            <span class="s6-family-name">Geist Mono</span>
+            <span class="s6-family-sub">Tabular Code</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase B: Real Darkroom <-> Cloud Light 45-degree Diagonal Flip -->
+    <div id="s6-theme-stage" class="s6-theme-stage" data-beat="true">
+      <div class="s6-theme-bg s6-theme-bg-dark" data-layout-ignore="true"></div>
+      <div id="s6-light-bg" class="s6-theme-bg s6-theme-bg-light" data-layout-ignore="true"></div>
+
+      <div class="s6-theme-bar">
+        <div id="s6-theme-title" class="s6-theme-title">Darkroom &amp; Cloud Light. Zero color cast.</div>
+        <div id="s6-theme-pill" class="s6-theme-pill">Darkroom · #12151E</div>
+      </div>
+
+      <div class="s6-ui-slot" data-layout-allow-overflow="true">
+        <div class="s6-ui-layer">
+          <img class="s6-ui-img" src="assets/ui/desktop-dark.png" alt="AssetDeck Darkroom theme" />
+        </div>
+        <div id="s6-light-ui" class="s6-ui-layer">
+          <img class="s6-ui-img" src="assets/ui/desktop-light.png" alt="AssetDeck Cloud Light theme" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 45-degree Diagonal Wipe Blade -->
+    <div class="s6-blade-wrap" data-layout-ignore="true">
+      <div id="s6-blade" class="s6-blade">
+        <div class="s6-blade-hatch"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    const targetText = "CAMPAIGN 2026";
+    const typedEl = document.getElementById("s6-input-typed");
+    const spec1 = document.getElementById("s6-spec-1");
+    const spec2 = document.getElementById("s6-spec-2");
+    const spec3 = document.getElementById("s6-spec-3");
+
+    function renderTyped(count) {
+      const s = targetText.slice(0, count);
+      typedEl.textContent = s;
+      const shown = s.length > 0 ? s : "Type to preview";
+      spec1.textContent = shown;
+      spec2.textContent = shown;
+      spec3.textContent = shown;
+    }
+    renderTyped(0);
+
+    // Immediate initial states outside paused timeline
+    gsap.set("#s6-theme-stage", { autoAlpha: 0 });
+    gsap.set(["#s6-light-bg", "#s6-light-ui"], { clipPath: "polygon(-30% 0%, -5% 0%, -30% 100%, -55% 100%)" });
+    gsap.set("#s6-blade", { x: -450, rotation: 28, autoAlpha: 0 });
+
+    const themeTitle = document.getElementById("s6-theme-title");
+    const themePill = document.getElementById("s6-theme-pill");
+
+    function applyHeaderTheme(isLight) {
+      themeTitle.style.color = isLight ? "#181C22" : "#F1F5F9";
+      themePill.textContent = isLight ? "Cloud Light · #F8F9FA" : "Darkroom · #12151E";
+      themePill.style.background = isLight ? "#FFFFFF" : "#181C27";
+      themePill.style.borderColor = isLight ? "#405881" : "#8BA8D6";
+      themePill.style.color = isLight ? "#405881" : "#8BA8D6";
+    }
+    applyHeaderTheme(false);
+
+    // Phase A entrance (0.00 -> 0.34s)
+    tl.fromTo(
+      "#s6-fonts-stage",
+      { opacity: 0.25, scale: 1.03 },
+      { opacity: 1, scale: 1, duration: 0.34, ease: "expo.out" },
+      0
+    );
+
+    // Live typing "CAMPAIGN 2026" synced to keystrokes (local 0.33 -> 1.72s = global 32.18 -> 33.57s)
+    const tObj = { n: 0 };
+    tl.fromTo(
+      tObj,
+      { n: 0 },
+      {
+        n: targetText.length,
+        duration: 1.38,
+        ease: "none",
+        onUpdate: () => renderTyped(Math.round(tObj.n)),
+      },
+      0.33
+    );
+
+    // Hold typed specimens clearly (1.72 -> 2.48s)
+
+    // Phase B: Cut cleanly into Darkroom full workspace at 2.48s, then 45-deg blade wipes into Cloud Light at 2.70 -> 3.45s (global 34.55 -> 35.30s)
+    tl.to("#s6-fonts-stage", { autoAlpha: 0, duration: 0.16, ease: "power2.in" }, 2.42);
+    tl.fromTo(
+      "#s6-theme-stage",
+      { autoAlpha: 0, scale: 1.02 },
+      { autoAlpha: 1, scale: 1, duration: 0.22, ease: "power3.out" },
+      2.46
+    );
+
+    // Signature 45-degree Dek Slate wipe revealing real Cloud Light desktop UI
+    tl.fromTo(
+      "#s6-blade",
+      { x: -160, rotation: 27, autoAlpha: 1 },
+      { x: 2540, rotation: 27, autoAlpha: 1, duration: 0.68, ease: "power2.inOut" },
+      2.72
+    );
+    tl.set("#s6-blade", { autoAlpha: 0 }, 3.42);
+
+    tl.fromTo(
+      ["#s6-light-bg", "#s6-light-ui"],
+      { clipPath: "polygon(-30% 0%, -4% 0%, -32% 100%, -58% 100%)" },
+      { clipPath: "polygon(-30% 0%, 138% 0%, 110% 100%, -58% 100%)", duration: 0.68, ease: "power2.inOut" },
+      2.72
+    );
+
+    const hdrFlip = { v: 0 };
+    tl.fromTo(
+      hdrFlip,
+      { v: 0 },
+      {
+        v: 1,
+        duration: 0.02,
+        onUpdate: () => applyHeaderTheme(hdrFlip.v >= 0.5),
+      },
+      3.04
+    );
+
+    // Hold crisp Cloud Light UI for 2.1s (3.40 -> 5.53s) so viewer sees full theme contrast!
+
+    window.__timelines["scene6-fonts-theme"] = tl;
+    tl.seek(0);
+  </script>
+</template>

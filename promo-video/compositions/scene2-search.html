@@ -1,0 +1,419 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("assets/fonts/Geist-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("assets/fonts/GeistMono-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0d1017;
+      font-family: "Geist", sans-serif;
+      color: #f1f5f9;
+    }
+    .s2-header {
+      position: absolute;
+      top: 44px;
+      left: 140px;
+      right: 140px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 30;
+    }
+    .s2-title {
+      font-size: 46px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: #f1f5f9;
+    }
+    .s2-title-accent {
+      color: #8ba8d6;
+    }
+    .s2-stat-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 24px;
+      border-radius: 10px;
+      background: #181c27;
+      border: 1px solid #2dd4bf;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      font-weight: 500;
+      color: #f1f5f9;
+      font-variant-numeric: tabular-nums;
+    }
+    .s2-stat-teal {
+      color: #2dd4bf;
+      font-weight: 600;
+    }
+    /* Real AssetDeck desktop stage — zero 3D tilt, flat crisp 1080p presentation */
+    .s2-stage-wrap {
+      position: absolute;
+      left: 140px;
+      top: 128px;
+      width: 1640px;
+      height: 912px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #232938;
+      background: #12151e;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .s2-camera {
+      position: absolute;
+      inset: 0;
+      transform-origin: center center;
+    }
+    .s2-app-img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1640px;
+      height: 1025px;
+      display: block;
+    }
+    /* Live Search Callout Box (aligned directly over topbar search area so cards stay unobstructed) */
+    .s2-search-callout {
+      position: absolute;
+      top: 10px;
+      left: 300px;
+      width: 720px;
+      padding: 14px 26px;
+      border-radius: 12px;
+      background: #181c27;
+      border: 2px solid #8ba8d6;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 20;
+    }
+    .s2-search-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .s2-search-text {
+      font-family: "Geist Mono", monospace;
+      font-size: 34px;
+      font-weight: 500;
+      color: #f1f5f9;
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+    }
+    .s2-caret {
+      display: inline-block;
+      width: 3px;
+      height: 34px;
+      background: #2dd4bf;
+      margin-left: 4px;
+    }
+    .s2-kbd {
+      padding: 10px 18px;
+      border-radius: 6px;
+      background: #212736;
+      border: 1px solid #3a4459;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #cbd5e1;
+    }
+    /* Match highlight frame over Whoosh audio card and Drone 4K card in real screenshot */
+    .s2-focus-whoosh {
+      position: absolute;
+      left: 616px;
+      top: 74px;
+      width: 336px;
+      height: 298px;
+      border-radius: 12px;
+      border: 3px solid #2dd4bf;
+      background: rgba(45, 212, 191, 0.06);
+      z-index: 12;
+      pointer-events: none;
+    }
+    .s2-focus-drone {
+      position: absolute;
+      left: 954px;
+      top: 74px;
+      width: 336px;
+      height: 298px;
+      border-radius: 12px;
+      border: 3px solid #8ba8d6;
+      background: rgba(139, 168, 214, 0.06);
+      z-index: 12;
+      pointer-events: none;
+    }
+    /* CIE Lab Dominant Color Swatch Callout Panel */
+    .s2-color-callout {
+      position: absolute;
+      right: 48px;
+      bottom: 64px;
+      width: 660px;
+      padding: 26px 30px;
+      border-radius: 14px;
+      background: #181c27;
+      border: 2px solid #8ba8d6;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+      z-index: 25;
+    }
+    .s2-color-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+    .s2-color-label {
+      font-size: 28px;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+    .s2-color-badge {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #2dd4bf;
+      font-variant-numeric: tabular-nums;
+    }
+    .s2-swatches {
+      display: flex;
+      gap: 16px;
+    }
+    .s2-swatch {
+      flex: 1;
+      height: 96px;
+      border-radius: 10px;
+      border: 2px solid rgba(241, 245, 249, 0.14);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .s2-swatch-selected {
+      border: 3px solid #f1f5f9;
+    }
+    .s2-swatch-hex {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      font-weight: 600;
+      color: #f1f5f9;
+      background: rgba(13, 16, 23, 0.78);
+      padding: 8px 14px;
+      border-radius: 6px;
+    }
+    .s2-focus-arw {
+      position: absolute;
+      left: 276px;
+      top: 74px;
+      width: 336px;
+      height: 298px;
+      border-radius: 12px;
+      border: 3px solid #f2b872;
+      z-index: 14;
+      pointer-events: none;
+    }
+    .s2-focus-filmburn {
+      position: absolute;
+      left: 616px;
+      top: 684px;
+      width: 336px;
+      height: 224px;
+      border-radius: 12px;
+      border: 3px solid #f2b872;
+      z-index: 14;
+      pointer-events: none;
+    }
+    /* Crisp desktop cursor (5% frame height = 54px) */
+    .s2-cursor {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 52px;
+      height: 52px;
+      z-index: 40;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene2-search" data-width="1920" data-height="1080">
+    <div id="s2-header" class="s2-header" data-beat="true">
+      <div class="s2-title">
+        Instant <span class="s2-title-accent">FTS5 search</span> &amp; CIE Lab color filter.
+      </div>
+      <div id="s2-stat-pill" class="s2-stat-pill">
+        <span class="s2-stat-teal">~9 ms</span>
+        <span>SQLite FTS5 · 10,000+ assets</span>
+      </div>
+    </div>
+
+    <div id="s2-stage-wrap" class="s2-stage-wrap" data-layout-allow-overflow="true">
+      <div id="s2-camera" class="s2-camera">
+        <img class="s2-app-img" src="assets/ui/desktop-dark.png" alt="AssetDeck Darkroom workspace" />
+
+        <div id="s2-focus-whoosh" class="s2-focus-whoosh" data-layout-ignore="true"></div>
+        <div id="s2-focus-drone" class="s2-focus-drone" data-layout-ignore="true"></div>
+        <div id="s2-focus-arw" class="s2-focus-arw" data-layout-ignore="true"></div>
+        <div id="s2-focus-filmburn" class="s2-focus-filmburn" data-layout-ignore="true"></div>
+
+        <!-- Enlarged live search bar callout -->
+        <div id="s2-search-callout" class="s2-search-callout">
+          <div class="s2-search-left">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#8BA8D6" stroke-width="2.2">
+              <circle cx="11" cy="11" r="7" />
+              <line x1="20" y1="20" x2="16.2" y2="16.2" />
+            </svg>
+            <div class="s2-search-text">
+              <span id="s2-typed-query"></span><span id="s2-caret" class="s2-caret"></span>
+            </div>
+          </div>
+          <div id="s2-kbd" class="s2-kbd">Ctrl+K</div>
+        </div>
+
+        <!-- CIE Lab Dominant Color filter panel -->
+        <div id="s2-color-callout" class="s2-color-callout">
+          <div class="s2-color-head">
+            <span class="s2-color-label" style="white-space: nowrap">CIE Lab Color</span>
+            <span id="s2-delta-e" class="s2-color-badge" style="white-space: nowrap">ΔE &lt; 18 · 2 matches</span>
+          </div>
+          <div class="s2-swatches">
+            <div class="s2-swatch" style="background: #2b4162"><span class="s2-swatch-hex">2B4162</span></div>
+            <div id="s2-swatch-amber" class="s2-swatch" style="background: #c4824c">
+              <span class="s2-swatch-hex">C4824C</span>
+            </div>
+            <div class="s2-swatch" style="background: #f2b872">
+              <span class="s2-swatch-hex">F2B872</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Crisp Vector Pointer -->
+      <svg id="s2-cursor" class="s2-cursor" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" data-layout-ignore="true">
+        <path d="M6 4 L6 30 L13.2 23.4 L18.5 33 L22.2 31 L16.8 21.5 L26.5 21.5 Z" fill="#F1F5F9" stroke="#0D1017" stroke-width="2.4" stroke-linejoin="round" />
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Immediate initial hidden states outside paused timeline
+    gsap.set("#s2-focus-whoosh", { autoAlpha: 0 });
+    gsap.set("#s2-focus-drone", { autoAlpha: 0 });
+    gsap.set("#s2-focus-arw", { autoAlpha: 0 });
+    gsap.set("#s2-focus-filmburn", { autoAlpha: 0 });
+    gsap.set("#s2-search-callout", { autoAlpha: 0, y: -14 });
+    gsap.set("#s2-color-callout", { autoAlpha: 0, y: 24 });
+    gsap.set("#s2-stat-pill", { autoAlpha: 0, x: 18 });
+    gsap.set("#s2-cursor", { x: 1560, y: 840, autoAlpha: 0 });
+
+    // Real workspace glides cleanly onto stage (0.00 -> 0.55s)
+    tl.fromTo(
+      "#s2-stage-wrap",
+      { opacity: 0.4, scale: 1.04 },
+      { opacity: 1, scale: 1, duration: 0.52, ease: "expo.out" },
+      0
+    );
+    tl.fromTo(
+      "#s2-header",
+      { opacity: 0, y: -14 },
+      { opacity: 1, y: 0, duration: 0.36, ease: "power3.out" },
+      0.08
+    );
+
+    // Search callout pops on Ctrl+K (local t=0.66s = global 6.20s)
+    tl.fromTo(
+      "#s2-search-callout",
+      { autoAlpha: 0, y: -12, scale: 0.96 },
+      { autoAlpha: 1, y: 0, scale: 1, duration: 0.24, ease: "power3.out" },
+      0.66
+    );
+
+    // Deterministic character typing "whoosh 4k" (local 0.90 -> 1.72s = global 6.44 -> 7.26s)
+    const queryStr = "whoosh 4k";
+    const typedEl = document.getElementById("s2-typed-query");
+    const typeState = { n: 0 };
+    tl.fromTo(
+      typeState,
+      { n: 0 },
+      {
+        n: queryStr.length,
+        duration: 0.82,
+        ease: "none",
+        onUpdate: () => {
+          typedEl.textContent = queryStr.slice(0, Math.round(typeState.n));
+        },
+      },
+      0.90
+    );
+
+    // ~9 ms FTS5 stat pill + match highlights lock in (local 1.94s = global 7.48s)
+    tl.fromTo(
+      "#s2-stat-pill",
+      { autoAlpha: 0, x: 20 },
+      { autoAlpha: 1, x: 0, duration: 0.28, ease: "expo.out" },
+      1.92
+    );
+    tl.fromTo("#s2-focus-whoosh", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.22, ease: "power3.out" }, 1.94);
+    tl.fromTo("#s2-focus-drone", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.22, ease: "power3.out" }, 2.02);
+
+    // Phase 2: Dismiss search overlay cleanly -> open CIE Lab Dominant Color filter (local 3.05s = global 8.59s)
+    tl.to("#s2-search-callout", { autoAlpha: 0, y: -10, duration: 0.22, ease: "power2.in" }, 3.02);
+    tl.to(["#s2-focus-whoosh", "#s2-focus-drone"], { autoAlpha: 0, duration: 0.2 }, 3.02);
+
+    tl.fromTo(
+      "#s2-color-callout",
+      { autoAlpha: 0, y: 24 },
+      { autoAlpha: 1, y: 0, duration: 0.34, ease: "expo.out" },
+      3.12
+    );
+
+    // Cursor enters and clicks #C4824C swatch (local 3.60s = global 9.14s)
+    tl.fromTo(
+      "#s2-cursor",
+      { autoAlpha: 0, x: 1580, y: 860 },
+      { autoAlpha: 1, x: 1310, y: 785, duration: 0.45, ease: "power3.out" },
+      3.15
+    );
+    tl.to("#s2-cursor", { scale: 0.86, duration: 0.08, ease: "power2.in" }, 3.60);
+    tl.to("#s2-cursor", { scale: 1, duration: 0.14, ease: "power3.out" }, 3.68);
+    tl.fromTo(
+      "#s2-swatch-amber",
+      { borderColor: "rgba(241,245,249,0.14)" },
+      { borderColor: "#F1F5F9", borderWidth: "3px", duration: 0.12 },
+      3.64
+    );
+
+    // Warm matching cards lock into focus (ARW harbor dusk + FilmBurn)
+    tl.fromTo("#s2-focus-arw", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.24, ease: "power3.out" }, 3.70);
+    tl.fromTo("#s2-focus-filmburn", { autoAlpha: 0, scale: 0.97 }, { autoAlpha: 1, scale: 1, duration: 0.24, ease: "power3.out" }, 3.78);
+
+    // Carry into Scene 3: cursor glides onto Whoosh_Cepat_Transisi.wav & camera punches directly into it! (local 5.35 -> 6.46s)
+    tl.to("#s2-color-callout", { autoAlpha: 0, y: 18, duration: 0.24, ease: "power2.in" }, 5.20);
+    tl.to(["#s2-focus-arw", "#s2-focus-filmburn"], { autoAlpha: 0, duration: 0.2 }, 5.20);
+    tl.to("#s2-cursor", { x: 760, y: 215, duration: 0.48, ease: "power2.inOut" }, 5.25);
+    tl.to("#s2-focus-whoosh", { autoAlpha: 1, duration: 0.18 }, 5.65);
+
+    // Smooth punch-in zoom toward the Whoosh audio card (centered at x=784, y=220 inside 1640x912)
+    tl.fromTo(
+      "#s2-camera",
+      { scale: 1, x: 0, y: 0 },
+      { scale: 2.35, x: 65, y: 315, duration: 0.62, ease: "power3.in" },
+      5.84
+    );
+    tl.to("#s2-header", { opacity: 0, duration: 0.28, ease: "power2.in" }, 5.96);
+
+    window.__timelines["scene2-search"] = tl;
+    tl.seek(0);
+  </script>
+</template>

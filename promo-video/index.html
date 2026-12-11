@@ -1,0 +1,181 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"productName","type":"string","label":"Product Name","default":"AssetDeck"},
+    {"id":"repoUrl","type":"string","label":"Repository URL","default":"github.com/Aydrz/assetdeck"},
+    {"id":"accentDark","type":"color","label":"Accent Dark","default":"#8BA8D6"},
+    {"id":"accentTeal","type":"color","label":"Accent Calibration","default":"#2DD4BF"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>AssetDeck Desktop Promo</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("assets/fonts/Geist-Variable.ttf") format("truetype");
+        font-weight: 100 900;
+        font-style: normal;
+      }
+      @font-face {
+        font-family: "Geist Mono";
+        src: url("assets/fonts/GeistMono-Variable.ttf") format("truetype");
+        font-weight: 100 900;
+        font-style: normal;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #0d1017;
+        font-family: "Geist", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #0d1017;
+      }
+      .scene-host {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="44.5"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div
+        id="scene1-hook"
+        class="clip scene-host"
+        data-composition-id="scene1-hook"
+        data-composition-src="compositions/scene1-hook.html"
+        data-start="0"
+        data-duration="5.54"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 1"
+      ></div>
+
+      <div
+        id="scene2-search"
+        class="clip scene-host"
+        data-composition-id="scene2-search"
+        data-composition-src="compositions/scene2-search.html"
+        data-start="5.54"
+        data-duration="6.46"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 2"
+      ></div>
+
+      <div
+        id="scene3-audio"
+        class="clip scene-host"
+        data-composition-id="scene3-audio"
+        data-composition-src="compositions/scene3-audio.html"
+        data-start="12.00"
+        data-duration="6.46"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 3"
+      ></div>
+
+      <div
+        id="scene4-video-raw"
+        class="clip scene-host"
+        data-composition-id="scene4-video-raw"
+        data-composition-src="compositions/scene4-video-raw.html"
+        data-start="18.46"
+        data-duration="6.46"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 4"
+      ></div>
+
+      <div
+        id="scene5-lut"
+        class="clip scene-host"
+        data-composition-id="scene5-lut"
+        data-composition-src="compositions/scene5-lut.html"
+        data-start="24.92"
+        data-duration="6.93"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 5"
+      ></div>
+
+      <div
+        id="scene6-fonts-theme"
+        class="clip scene-host"
+        data-composition-id="scene6-fonts-theme"
+        data-composition-src="compositions/scene6-fonts-theme.html"
+        data-start="31.85"
+        data-duration="5.53"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 6"
+      ></div>
+
+      <div
+        id="scene7-drag-finale"
+        class="clip scene-host"
+        data-composition-id="scene7-drag-finale"
+        data-composition-src="compositions/scene7-drag-finale.html"
+        data-start="37.38"
+        data-duration="7.12"
+        data-track-index="0"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 7"
+      ></div>
+
+      <audio
+        id="soundtrack"
+        class="clip"
+        src="assets/audio/mix.wav"
+        data-start="0"
+        data-duration="44.5"
+        data-track-index="1"
+        data-volume="1"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

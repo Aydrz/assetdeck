@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><title>AssetDeck Dek Slate symbol</title><g transform="translate(-4.35 -4.35) scale(1.034)">
+  <title id="title-a">AssetDeck Dek Slate symbol</title>
+  <g id="symbol">
+    <path id="deck-frame" fill="#405881" d="M24 212 V64 L64 24 H212 L156 80 H80 V156 Z"/>
+    <path id="deck-blade" fill="#405881" d="M44 232 L232 44 V112 L112 232 Z"/>
+    <path id="deck-key" fill="#0F766E" d="M152 232 L232 152 V232 Z"/>
+  </g>
+</g></svg>

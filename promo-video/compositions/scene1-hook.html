@@ -1,0 +1,397 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Geist";
+      src: url("assets/fonts/Geist-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "Geist Mono";
+      src: url("assets/fonts/GeistMono-Variable.ttf") format("truetype");
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0d1017;
+      font-family: "Geist", sans-serif;
+      color: #f1f5f9;
+    }
+    .s1-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(139, 168, 214, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(139, 168, 214, 0.05) 1px, transparent 1px);
+      background-size: 96px 96px;
+    }
+    .s1-phase {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 110px 180px;
+    }
+    .s1-eyebrow {
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      font-weight: 500;
+      color: #8ba8d6;
+      letter-spacing: 0.02em;
+      margin-bottom: 28px;
+    }
+    .s1-pain-title {
+      font-size: 74px;
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.028em;
+      text-align: center;
+      color: #f1f5f9;
+      max-width: 1420px;
+    }
+    .s1-pain-sub {
+      margin-top: 26px;
+      font-size: 40px;
+      font-weight: 400;
+      color: #94a3b8;
+      letter-spacing: -0.015em;
+      text-align: center;
+    }
+    .s1-paths {
+      margin-top: 56px;
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 1480px;
+    }
+    .s1-path-chip {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 26px;
+      border-radius: 10px;
+      background: #181c27;
+      border: 1px solid #232938;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+    }
+    .s1-dot-warn {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fbbf24;
+      flex-shrink: 0;
+    }
+    /* Signature 45-degree Payno hatch blade sweep */
+    .s1-blade-wrap {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .s1-blade {
+      position: absolute;
+      top: -540px;
+      left: -600px;
+      width: 680px;
+      height: 2400px;
+      background: #12151e;
+      border-left: 4px solid #8ba8d6;
+      border-right: 4px solid #2dd4bf;
+    }
+    .s1-blade-hatch {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(139, 168, 214, 0.22) 0px,
+        rgba(139, 168, 214, 0.22) 14px,
+        transparent 14px,
+        transparent 34px
+      );
+    }
+    /* Phase 2: Dek Slate Reveal */
+    .s1-reveal {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 110px 180px;
+      background: #12151e;
+    }
+    .s1-lockup-row {
+      display: flex;
+      align-items: center;
+      gap: 44px;
+    }
+    .s1-symbol-box {
+      width: 168px;
+      height: 168px;
+      flex-shrink: 0;
+    }
+    .s1-wordmark-wrap {
+      overflow: hidden;
+      height: 140px;
+      display: flex;
+      align-items: center;
+    }
+    .s1-wordmark-svg {
+      height: 132px;
+      width: auto;
+      display: block;
+    }
+    .s1-tagline {
+      margin-top: 44px;
+      font-size: 54px;
+      font-weight: 600;
+      letter-spacing: -0.024em;
+      color: #f1f5f9;
+      text-align: center;
+    }
+    .s1-tagline-accent {
+      color: #8ba8d6;
+    }
+    .s1-hatch-bar-wrap {
+      margin-top: 42px;
+      width: 560px;
+      height: 14px;
+      border-radius: 999px;
+      background: #212736;
+      border: 1px solid #232938;
+      overflow: hidden;
+    }
+    .s1-hatch-bar-fill {
+      height: 100%;
+      width: 100%;
+      background-color: #8ba8d6;
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(13, 16, 23, 0.28) 0px,
+        rgba(13, 16, 23, 0.28) 8px,
+        transparent 8px,
+        transparent 16px
+      );
+      transform-origin: left center;
+    }
+    .s1-meta-strip {
+      margin-top: 28px;
+      font-family: "Geist Mono", monospace;
+      font-size: 28px;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-variant-numeric: tabular-nums;
+    }
+    .s1-meta-teal {
+      color: #2dd4bf;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene1-hook" data-width="1920" data-height="1080">
+    <div class="s1-grid" data-layout-ignore="true"></div>
+
+    <!-- Phase 1: Pain Point (visible from t=0 so frame 0 is crisp, never blank) -->
+    <div id="s1-phase-pain" class="s1-phase">
+      <div id="s1-eyebrow" class="s1-eyebrow">LOCAL CREATIVE WORKFLOWS</div>
+      <h1 id="s1-pain-title" class="s1-pain-title">
+        Creative files scattered across drives.
+      </h1>
+      <p id="s1-pain-sub" class="s1-pain-sub">
+        Copying into vaults duplicates gigabytes and breaks timelines.
+      </p>
+      <div id="s1-paths" class="s1-paths">
+        <div id="s1-chip-1" class="s1-path-chip">
+          <span class="s1-dot-warn"></span>
+          <span>D:\Footage\RAW_Shoot_04\</span>
+        </div>
+        <div id="s1-chip-2" class="s1-path-chip">
+          <span class="s1-dot-warn"></span>
+          <span>E:\Audio_SFX\Whoosh_v2\</span>
+        </div>
+        <div id="s1-chip-3" class="s1-path-chip">
+          <span class="s1-dot-warn"></span>
+          <span>F:\LUTs_Final_FINAL\</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2: Dek Slate Brand Reveal -->
+    <div id="s1-phase-reveal" class="s1-reveal" data-beat="true">
+      <div class="s1-grid" data-layout-ignore="true"></div>
+      <div id="s1-lockup-row" class="s1-lockup-row">
+        <div class="s1-symbol-box">
+          <svg viewBox="0 0 256 256" width="168" height="168" xmlns="http://www.w3.org/2000/svg">
+            <path id="s1-deck-frame" fill="#8BA8D6" d="M24 212 V64 L64 24 H212 L156 80 H80 V156 Z" />
+            <path id="s1-deck-blade" fill="#8BA8D6" d="M44 232 L232 44 V112 L112 232 Z" />
+            <path id="s1-deck-key" fill="#2DD4BF" d="M152 232 L232 152 V232 Z" />
+          </svg>
+        </div>
+        <div class="s1-wordmark-wrap" data-layout-allow-overflow="true">
+          <!-- Exact outlined AssetDeck wordmark paths from official assetdeck-lockup-white.svg -->
+          <svg class="s1-wordmark-svg" viewBox="232 72 690 112" xmlns="http://www.w3.org/2000/svg">
+            <path
+              id="s1-wordmark-path"
+              fill="#F1F5F9"
+              d="M 602.94 175.5 L 602.94 80.5 L 634.51 80.5 Q 657.26 80.5 669.5 92.88 Q 681.74 105.25 681.74 128.13 Q 681.74 150.88 669.7 163.19 Q 657.66 175.5 635.32 175.5 Z M 240.36 175.5 L 274.61 80.5 L 295.88 80.5 L 330.14 175.5 L 311.94 175.5 L 304.05 153.02 L 266.45 153.02 L 258.56 175.5 Z M 507.14 177.1 Q 496.44 177.1 488.55 172.49 Q 480.65 167.87 476.37 159.44 Q 472.09 151.01 472.09 139.77 Q 472.09 128.53 476.37 120.17 Q 480.65 111.81 488.48 107.13 Q 496.31 102.45 506.74 102.45 Q 516.91 102.45 524.6 106.99 Q 532.3 111.54 536.44 120.11 Q 540.59 128.67 540.59 140.71 L 540.59 144.59 L 489.88 144.59 Q 490.42 153.96 495.04 158.71 Q 499.65 163.46 507.28 163.46 Q 513.03 163.46 516.84 160.85 Q 520.66 158.24 522.13 153.55 L 539.65 154.62 Q 536.71 165.06 528.08 171.08 Q 519.45 177.1 507.14 177.1 Z M 725.76 177.1 Q 715.06 177.1 707.16 172.49 Q 699.27 167.87 694.99 159.44 Q 690.71 151.01 690.71 139.77 Q 690.71 128.53 694.99 120.17 Q 699.27 111.81 707.1 107.13 Q 714.92 102.45 725.36 102.45 Q 735.53 102.45 743.22 106.99 Q 750.91 111.54 755.06 120.11 Q 759.21 128.67 759.21 140.71 L 759.21 144.59 L 708.5 144.59 Q 709.04 153.96 713.65 158.71 Q 718.27 163.46 725.89 163.46 Q 731.65 163.46 735.46 160.85 Q 739.27 158.24 740.75 153.55 L 758.27 154.62 Q 755.33 165.06 746.7 171.08 Q 738.07 177.1 725.76 177.1 Z M 843.5 175.5 L 843.5 80.5 L 860.62 80.5 L 860.62 136.29 L 889.92 104.05 L 911.06 104.05 L 883.1 133.75 L 912 175.5 L 892.73 175.5 L 871.86 143.92 L 860.62 155.83 L 860.62 175.5 Z M 435.3 177.1 Q 424.46 177.1 417.3 174.02 Q 410.14 170.95 406.4 165.46 Q 402.65 159.98 402.12 153.02 L 419.64 152.22 Q 420.58 157.84 424.19 160.91 Q 427.8 163.99 435.43 163.99 Q 441.45 163.99 444.6 162.05 Q 447.74 160.11 447.74 155.96 Q 447.74 153.55 446.6 151.95 Q 445.47 150.34 442.19 149.14 Q 438.91 147.94 432.62 146.73 Q 421.78 144.86 415.63 142.11 Q 409.47 139.37 407 135.23 Q 404.52 131.08 404.52 124.92 Q 404.52 114.89 412.22 108.67 Q 419.91 102.45 434.76 102.45 Q 445.06 102.45 451.69 105.72 Q 458.31 109 461.72 114.42 Q 465.13 119.84 465.67 126.53 L 448.27 127.33 Q 448.14 123.99 446.67 121.31 Q 445.2 118.63 442.25 117.1 Q 439.31 115.56 434.49 115.56 Q 428.47 115.56 425.33 117.97 Q 422.19 120.37 422.19 124.39 Q 422.19 127.2 423.46 129.07 Q 424.73 130.94 427.8 132.08 Q 430.88 133.22 436.23 134.15 Q 447.2 135.76 453.63 138.57 Q 460.05 141.38 462.79 145.59 Q 465.53 149.81 465.53 155.7 Q 465.53 166 457.31 171.55 Q 449.08 177.1 435.3 177.1 Z M 365.32 177.1 Q 354.49 177.1 347.33 174.02 Q 340.17 170.95 336.42 165.46 Q 332.68 159.98 332.14 153.02 L 349.67 152.22 Q 350.61 157.84 354.22 160.91 Q 357.83 163.99 365.46 163.99 Q 371.48 163.99 374.62 162.05 Q 377.77 160.11 377.77 155.96 Q 377.77 153.55 376.63 151.95 Q 375.49 150.34 372.21 149.14 Q 368.94 147.94 362.65 146.73 Q 351.81 144.86 345.66 142.11 Q 339.5 139.37 337.03 135.23 Q 334.55 131.08 334.55 124.92 Q 334.55 114.89 342.24 108.67 Q 349.94 102.45 364.79 102.45 Q 375.09 102.45 381.71 105.72 Q 388.34 109 391.75 114.42 Q 395.16 119.84 395.69 126.53 L 378.3 127.33 Q 378.17 123.99 376.7 121.31 Q 375.22 118.63 372.28 117.1 Q 369.34 115.56 364.52 115.56 Q 358.5 115.56 355.36 117.97 Q 352.21 120.37 352.21 124.39 Q 352.21 127.2 353.48 129.07 Q 354.75 130.94 357.83 132.08 Q 360.91 133.22 366.26 134.15 Q 377.23 135.76 383.65 138.57 Q 390.08 141.38 392.82 145.59 Q 395.56 149.81 395.56 155.7 Q 395.56 166 387.33 171.55 Q 379.1 177.1 365.32 177.1 Z M 800.95 177.1 Q 790.25 177.1 782.35 172.49 Q 774.46 167.87 770.11 159.44 Q 765.77 151.01 765.77 139.77 Q 765.77 128.53 770.11 120.17 Q 774.46 111.81 782.35 107.13 Q 790.25 102.45 800.95 102.45 Q 810.05 102.45 817.14 105.66 Q 824.23 108.87 828.71 114.82 Q 833.2 120.77 834.27 129.34 L 816.61 130.27 Q 815.54 123.45 811.32 119.91 Q 807.11 116.36 800.95 116.36 Q 792.66 116.36 788.11 122.58 Q 783.56 128.8 783.56 139.77 Q 783.56 150.88 788.11 157.03 Q 792.66 163.19 800.95 163.19 Q 807.24 163.19 811.45 159.57 Q 815.67 155.96 816.61 148.34 L 834.27 149.14 Q 833.2 157.7 828.78 163.99 Q 824.37 170.28 817.28 173.69 Q 810.18 177.1 800.95 177.1 Z M 620.33 160.38 L 634.51 160.38 Q 649.36 160.38 656.59 152.35 Q 663.81 144.32 663.81 128.13 Q 663.81 111.68 656.59 103.65 Q 649.36 95.62 634.51 95.62 L 620.33 95.62 Z M 577.52 175.5 Q 566.81 175.5 561.8 170.55 Q 556.78 165.6 556.78 155.03 L 556.78 117.3 L 545.54 117.3 L 545.54 104.05 L 556.78 104.05 L 556.78 87.33 L 573.91 87.33 L 573.91 104.05 L 592.77 104.05 L 592.77 117.3 L 573.91 117.3 L 573.91 153.42 Q 573.91 158.37 576.05 160.31 Q 578.19 162.25 582.74 162.25 L 592.77 162.25 L 592.77 175.5 Z M 271.53 138.17 L 298.96 138.17 L 285.31 98.03 Z M 708.5 133.08 L 741.55 133.08 Q 741.01 124.39 736.6 120.17 Q 732.18 115.96 725.36 115.96 Q 718.54 115.96 714.05 120.37 Q 709.57 124.79 708.5 133.08 Z M 489.88 133.08 L 522.93 133.08 Q 522.4 124.39 517.98 120.17 Q 513.57 115.96 506.74 115.96 Q 499.92 115.96 495.44 120.37 Q 490.95 124.79 489.88 133.08 Z"
+            />
+          </svg>
+        </div>
+      </div>
+
+      <h2 id="s1-tagline" class="s1-tagline">
+        One local index. <span class="s1-tagline-accent">Zero file copies.</span>
+      </h2>
+
+      <div id="s1-hatch-bar-wrap" class="s1-hatch-bar-wrap">
+        <div id="s1-hatch-bar-fill" class="s1-hatch-bar-fill"></div>
+      </div>
+
+      <div id="s1-meta-strip" class="s1-meta-strip">
+        <span>Rust + Tauri v2</span>
+        <span>·</span>
+        <span class="s1-meta-teal">Windows 10 / 11</span>
+        <span>·</span>
+        <span>9.32 MB Portable .exe</span>
+      </div>
+    </div>
+
+    <!-- 45-deg Payno Diagonal Blade Sweeper -->
+    <div class="s1-blade-wrap" data-layout-ignore="true">
+      <div id="s1-blade" class="s1-blade">
+        <div class="s1-blade-hatch"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Immediate initial states outside the paused timeline so frame 0 is exact
+    gsap.set("#s1-phase-pain", { autoAlpha: 1 });
+    gsap.set("#s1-phase-reveal", { autoAlpha: 0, clipPath: "polygon(0% 0%, 0% 0%, 0% 100%, 0% 100%)" });
+    gsap.set("#s1-blade", { x: -420, rotation: 28, autoAlpha: 0 });
+
+    // Pain copy subtle sharpen & scattered drive chips enter with staggered motion
+    tl.fromTo(
+      "#s1-pain-title",
+      { opacity: 0.72, filter: "blur(4px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.25, ease: "power3.out" },
+      0
+    );
+    tl.fromTo(
+      "#s1-pain-sub",
+      { opacity: 0, y: 12 },
+      { opacity: 1, y: 0, duration: 0.32, ease: "power3.out" },
+      0.32
+    );
+    tl.fromTo(
+      "#s1-chip-1",
+      { opacity: 0, x: -46, y: 14 },
+      { opacity: 1, x: 0, y: 0, duration: 0.35, ease: "power3.out" },
+      0.55
+    );
+    tl.fromTo(
+      "#s1-chip-2",
+      { opacity: 0, y: 24 },
+      { opacity: 1, y: 0, duration: 0.35, ease: "power3.out" },
+      0.72
+    );
+    tl.fromTo(
+      "#s1-chip-3",
+      { opacity: 0, x: 46, y: 14 },
+      { opacity: 1, x: 0, y: 0, duration: 0.35, ease: "power3.out" },
+      0.88
+    );
+
+    // Hold pain point cleanly for >1.4s so viewer reads effortlessly (1.2 -> 2.55s)
+
+    // 45-degree Payno Diagonal Blade sweeps across (2.55 -> 3.20s)
+    tl.fromTo(
+      "#s1-blade",
+      { x: -500, rotation: 28, autoAlpha: 1 },
+      { x: 2650, rotation: 28, autoAlpha: 1, duration: 0.65, ease: "power2.inOut" },
+      2.55
+    );
+    tl.set("#s1-blade", { autoAlpha: 0 }, 3.22);
+
+    // Reveal phase wipes cleanly behind the diagonal blade
+    tl.fromTo(
+      "#s1-phase-reveal",
+      { autoAlpha: 1, clipPath: "polygon(-25% 0%, 0% 0%, -25% 100%, -50% 100%)" },
+      { autoAlpha: 1, clipPath: "polygon(-25% 0%, 135% 0%, 110% 100%, -50% 100%)", duration: 0.60, ease: "power2.inOut" },
+      2.58
+    );
+    tl.set("#s1-phase-pain", { autoAlpha: 0 }, 3.18);
+
+    // Assemble Dek Slate symbol paths along the 45-degree axis
+    tl.fromTo(
+      "#s1-deck-frame",
+      { opacity: 0, x: -24, y: -24 },
+      { opacity: 1, x: 0, y: 0, duration: 0.38, ease: "expo.out" },
+      2.88
+    );
+    tl.fromTo(
+      "#s1-deck-blade",
+      { opacity: 0, x: -30, y: 30 },
+      { opacity: 1, x: 0, y: 0, duration: 0.42, ease: "expo.out" },
+      2.96
+    );
+    tl.fromTo(
+      "#s1-deck-key",
+      { opacity: 0, x: 24, y: 24 },
+      { opacity: 1, x: 0, y: 0, duration: 0.38, ease: "expo.out" },
+      3.05
+    );
+
+    // Outlined AssetDeck wordmark sweeps in cleanly
+    tl.fromTo(
+      "#s1-wordmark-path",
+      { opacity: 0, x: -32 },
+      { opacity: 1, x: 0, duration: 0.45, ease: "power4.out" },
+      3.06
+    );
+
+    // Tagline & Payno hatch index bar land dead-still for ~2.0s readable hold
+    tl.fromTo(
+      "#s1-tagline",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.28, ease: "power3.out" },
+      3.30
+    );
+    tl.fromTo(
+      "#s1-hatch-bar-fill",
+      { scaleX: 0 },
+      { scaleX: 1, duration: 0.62, ease: "power3.out" },
+      3.38
+    );
+    tl.fromTo(
+      "#s1-meta-strip",
+      { opacity: 0, y: 10 },
+      { opacity: 1, y: 0, duration: 0.30, ease: "power3.out" },
+      3.55
+    );
+
+    // Carry out cleanly at end (5.24 -> 5.54s): slight push zoom into the workspace drop
+    tl.fromTo(
+      "#s1-phase-reveal",
+      { scale: 1 },
+      { scale: 1.04, duration: 0.30, ease: "power2.in" },
+      5.24
+    );
+
+    window.__timelines["scene1-hook"] = tl;
+    tl.seek(0);
+  </script>
+</template>

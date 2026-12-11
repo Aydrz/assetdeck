@@ -1,0 +1,55 @@
+# Build outputs
+target/
+dist/
+dist-release/
+src-tauri/target/
+
+# Node & frontend
+node_modules/
+.vite/
+coverage/
+
+# Local tooling, secrets & environment
+.impeccable/
+.env
+.env.*
+!.env.example
+
+# Databases, release binaries, temp & logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.exe
+*.dll
+*.tmp
+*.assetdeck.tmp
+*.log
+SHA256SUMS.txt
+
+# Internal planning docs & brand working files (not part of public source tree)
+PRD-AssetDeck-Desktop-Rust.md
+docs/architecture-plan.md
+docs/behance-style-dna.md
+brand-identity/
+brand-assets/concepts/
+brand-assets/final/BRAND-GUIDELINES.md
+
+# Promo video scratch, caches, local helper scripts, standalone licensed audio & render intermediates
+promo-video/node_modules/
+promo-video/.cache/
+promo-video/.media/
+promo-video/.hyperframes/
+promo-video/out/
+promo-video/scripts/
+promo-video/REVIEW.md
+promo-video/AGENTS.md
+promo-video/CLAUDE.md
+promo-video/assets/audio/*.mp3
+promo-video/assets/audio/*.wav
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp

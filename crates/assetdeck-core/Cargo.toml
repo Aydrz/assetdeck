@@ -1,0 +1,29 @@
+[package]
+name = "assetdeck-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Local-first creative asset indexing, SQLite FTS5 search, CIE Lab color, audio waveform, and thumbnail core engine for AssetDeck Desktop"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+r2d2 = "0.8"
+r2d2_sqlite = "0.25"
+walkdir = "2.5"
+notify = "7"
+notify-debouncer-mini = "0.5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "tiff", "bmp"] }
+resvg = "0.44"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "flac", "pcm", "adpcm", "alac", "vorbis", "wav", "ogg", "isomp4", "mkv", "aiff"] }
+blake3 = "1.5"
+rayon = "1.10"
+ttf-parser = "0.25"
+brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+
+[dev-dependencies]
+tempfile = "3.15"
+brotli = "9"
