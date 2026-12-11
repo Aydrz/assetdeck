@@ -20,7 +20,7 @@
 
 AssetDeck indexes creative assets already stored across your folders and external drives without copying, moving, or renaming original files. It stores its SQLite WAL index, WebP thumbnails, audio waveforms, video filmstrips, and trimmed WAV clips separately under `%LOCALAPPDATA%\AssetDeck\`, then lets you search, preview, compare, organize, tag, and drag files natively (`CF_HDROP`) into CapCut Desktop, DaVinci Resolve, Adobe Photoshop, Figma, and Windows Explorer.
 
-The app runs 100% offline as a single portable `10.13 MB` Windows executable (`x64`) with bilingual Bahasa Indonesia (`ID`) and English (`EN`) UI, no accounts, no cloud sync, and no telemetry.
+The app runs 100% offline as a single portable `10.20 MB` Windows executable (`x64`) with bilingual Bahasa Indonesia (`ID`) and English (`EN`) UI, no accounts, no cloud sync, and no telemetry.
 
 ## Promo video
 
@@ -53,8 +53,8 @@ Video timelines in CapCut, DaVinci Resolve, and Premiere rely on original folder
 | Capability | AssetDeck Desktop | Windows File Explorer | Eagle.cool |
 | :--- | :--- | :--- | :--- |
 | Storage model | Non-destructive index (original paths stay untouched) | Direct folder browsing | Copies every asset into a closed `.library` folder |
-| Instant previews | Real photo `.cube` Log/Rec.709 & `.xmp` grades, side-by-side LUT wall, 96-bar audio waveform + quick trim, 10-frame video scrub, live fonts, RAW/PSD | Basic image thumbnails and OS icons | Broad previews, no built-in `.cube` Log/Rec.709 split or `.xmp` live photo grading |
-| Search and organization | SQLite FTS5, hierarchical category/subfolder/pack tree, tags, manual and smart collections, CIE Lab color search, BLAKE3 duplicate finder | Slow across thousands of files, no cross-folder tags or color search | Fast with tags and color search |
+| Instant previews | Real photo `.cube` Log/Rec.709 & `.xmp` grades, side-by-side LUT wall, **2x2 mosaic visual folder cards**, 96-bar audio waveform + quick trim, 10-frame video scrub, live fonts, RAW/PSD | Basic image thumbnails and OS icons | Broad previews, no built-in `.cube` Log/Rec.709 split or `.xmp` live photo grading |
+| Search and organization | SQLite FTS5, hierarchical category/subfolder/pack tree, visual folder preview browser, tags, manual and smart collections, CIE Lab color search, BLAKE3 duplicate finder | Slow across thousands of files, no cross-folder tags or color search | Fast with tags and color search |
 | Editor handoff | Native Windows OLE `CF_HDROP` drag-out (`DROPEFFECT_COPY`), trimmed WAV drag-out, and clipboard file copy | Native drag-out | Native drag-out from copied library files |
 | Offline and license | Free, 100% offline, MIT License | Bundled with Windows | Paid per-device license |
 
@@ -74,6 +74,7 @@ Video timelines in CapCut, DaVinci Resolve, and Premiere rely on original folder
 
 - **Optional First-Run Onboarding & Structured Library Scaffold:** Create a ready-made numbered folder layout (`01. Audio` through `05. Gambar & Desain`, 16 standardized subfolders) or link existing folders read-only without moving a single file.
 - **Hierarchical Category, Subfolder, and Pack Tree:** Collapsible sidebar tree with live counts, automatic subfolder tagging (`sfx`, `bgm`, `ambience`, `b-roll`, `overlay`, `lut-log`, `lut-rec709`, `preset-xmp`, `raw`, `svg`), and pack chips.
+- **Visual 2x2 Mosaic Folder Preview Browser:** Switch between `Grid` and `Folders` mode (or jump straight from an asset's Inspector via `Preview Folder`) to browse any watched root or subfolder as rich `2x2` visual contact cards (image/video/RAW/PSD/LUT/Preset/SVG waveform & `"Aa"` font tiles) with category headers, breadcrumb navigation, `Open in Grid` (`exact_dir_only` filter), and one-click Windows Explorer reveal.
 - **Guided Library Organizer with Dry-Run & 1-Click Undo:** Scan a messy folder, preview exact destination subfolder classifications (`LUT Log` vs `LUT Rec709`, `Preset Lightroom`, `SFX` vs `BGM`) and standardized filenames (`LUT-LOG_<Pack>_<Name>.cube`, `XMP_<Pack>_<Name>.xmp`, `SFX_<Name>.wav`) with automatic `_02` collision handling, run in safe Copy or Move mode, and revert any batch from the Undo History tab.
 - **Smart BLAKE3 Duplicate Finder:** Groups assets by exact file size first, hashes only size collisions using streaming `64 KiB` BLAKE3, protects the last surviving copy of every group, and sends confirmed duplicates exclusively to the Windows Recycle Bin (`SHFileOperationW` `FOF_ALLOWUNDO`, never permanent delete).
 - **Resilient Indexing & Bilingual UI:** Two-phase viewport-priority worker queue, real-time `notify` watcher (`500 ms` debounce) with Offline drive status preservation, idempotent SQLite schema migration, atomic cache writes, and instant `ID` / `EN` language switching.
@@ -82,10 +83,10 @@ Video timelines in CapCut, DaVinci Resolve, and Premiere rely on original folder
 
 These figures come directly from the automated test suite on Windows 11 x64 (`rustc 1.100.0`, `x86_64-pc-windows-gnu`):
 
-- Portable release binary (`AssetDeck.exe`): `10.13 MB` (`10,621,952 bytes`) with embedded `WebView2Loader.dll` shim, 4 bundled real photographic LUT/XMP calibration samples, and zero external DLL imports beyond standard Windows/UCRT libraries.
+- Portable release binary (`AssetDeck.exe`): `10.20 MB` (`10,698,240 bytes`) with embedded `WebView2Loader.dll` shim, 4 bundled real photographic LUT/XMP calibration samples, and zero external DLL imports beyond standard Windows/UCRT libraries.
 - SQLite FTS5 search across 10,000 synthetic assets (unoptimized debug test build): `p95 = 10.65 ms` (target under `30 ms`).
 - Parallel 3D LUT `33x33x33` render at `720 px` on real daylight photograph (`rayon`, release build): `11.43 ms` (target under `25 ms`).
-- Automated test coverage: `62` Rust unit and integration tests (covering 2-layer Log/Rec.709 classification, `.xmp` parsing and rendering, audio BPM and WAV trim export, BLAKE3 duplicate safety, organizer dry-run/move/undo, SQLite schema migration, live `notify` watcher, and real FFmpeg short-clip + 10-frame sprite extraction) plus `17` frontend Vitest suites.
+- Automated test coverage: `63` Rust unit and integration tests (covering 2-layer Log/Rec.709 classification, `.xmp` parsing and rendering, audio BPM and WAV trim export, BLAKE3 duplicate safety, folder preview hierarchy and exact-directory queries, organizer dry-run/move/undo, SQLite schema migration, live `notify` watcher, and real FFmpeg short-clip + 10-frame sprite extraction) plus `18` frontend Vitest tests across `2` suites.
 
 ## Keyboard shortcuts
 
@@ -132,8 +133,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps
 ## Project layout
 
 - `crates/assetdeck-core/`: Pure Rust core library (SQLite WAL/FTS5 with idempotent migrations, CIE Lab color search, non-destructive scanner with subfolder/pack inference, `notify` live watcher, priority worker pool, real-photo 3D LUT Log/Rec.709 engine, native `.xmp` preset renderer, image/SVG/RAW/PSD/audio BPM & trim/video/font extractors, library organizer with undo journals, BLAKE3 duplicate finder, and atomic cache store).
-- `src-tauri/`: Tauri v2 desktop shell (38 IPC commands), asynchronous `admedia://` (`http://admedia.localhost/`) protocol with HTTP `206 Partial Content` streaming and `/lut-sample/{rec709|log}` endpoints, Win32 OLE `CF_HDROP` drag-out and clipboard integration, and `native/webview2_loader_shim.c` for single-file portability.
-- `src/`, `public/samples/`, and `tests/`: React 19 + TypeScript + Tailwind CSS v4 bilingual (`ID`/`EN`) interface (Set A Dek Slate darkroom and light themes), `@tanstack/react-virtual` grid, single-instance audio controller with Quick Trim, LRU font loader, LUT/Preset Comparison Wall, Onboarding Wizard, Guided Organizer, Duplicate Finder, and Vitest suite.
+- `src-tauri/`: Tauri v2 desktop shell (40 IPC commands including `list_folder_children` and `reveal_folder_in_explorer`), asynchronous `admedia://` (`http://admedia.localhost/`) protocol with HTTP `206 Partial Content` streaming and `/lut-sample/{rec709|log}` endpoints, Win32 OLE `CF_HDROP` drag-out and clipboard integration, and `native/webview2_loader_shim.c` for single-file portability.
+- `src/`, `public/samples/`, and `tests/`: React 19 + TypeScript + Tailwind CSS v4 bilingual (`ID`/`EN`) interface (Set A Dek Slate darkroom and light themes), `@tanstack/react-virtual` grid, Folder Preview (`FolderPreviewView.tsx`) 2x2 mosaic browser, single-instance audio controller with Quick Trim, LRU font loader, LUT/Preset Comparison Wall, Onboarding Wizard, Guided Organizer, Duplicate Finder, and Vitest suite.
 - `scripts/build-release.ps1`: End-to-end test, frontend build, release link, and SHA-256 checksum script.
 
 ## License
