@@ -1,4 +1,5 @@
 # Audio Attribution
 
-- **Background Music:** *Cat Walk* by Arulo (`cat-walk.mp3`, Mixkit Stock Music Free License, commercial use permitted, no attribution required; source: `https://assets.mixkit.co/music/371/371.mp3`, segment `24.475s - 68.975s`, 130 BPM).
-- **Foley & Transition Sound Effects:** Original procedural filtered-noise foley and tactile UI transients generated specifically for this promo (`scripts/build_audio.py`) and mastered to -15.0 LUFS (`TP <= -2.0 dBTP`).
+- **Background Music:** *House Vibez* by Lily J (`house-vibez.mp3`, Mixkit Stock Music Free License, commercial use permitted, no attribution required; source: `https://assets.mixkit.co/music/745/745.mp3`, 122.1 BPM, 5 distinct musical sections arranged across Acts 1 through 5: Intro `0.06s`, Groove Verse `16.29s`, Breakdown `52.20s`, Climax Chorus `64.49s`, Airy Outro `96.46s`).
+- **Studio Sound Effects:** Real recorded SFX library bundled in `media-use/audio/assets/sfx/` under the **Pixabay Content License** (free commercial & derivative use, no attribution required): `riser.mp3`, `impact-bass-1.mp3`, `impact-bass-2.mp3`, `whoosh-cinematic.mp3`, `whoosh.mp3`, `whoosh-short.mp3`, `click.mp3`, `click-soft.mp3`, `typing.mp3`, `pop.mp3`, `ping.mp3`, `chime.mp3`, `sparkle.mp3`, `notification.mp3`.
+- **Mastering:** Mixed and pure-linear mastered in `scripts/build_audio.py` (`-14.8 LUFS`, `LRA 6.2 LU`, `True Peak -1.7 dBFS`, zero clipping; raw `.mp3`/`.wav` source files remain excluded by `.gitignore`).
